@@ -1,0 +1,30 @@
+<%- include('../partials/header') %>
+<main class="wrap">
+  <div class="formbox">
+    <h2>Add Fund</h2>
+    <div class="notice">Send payment only to the account details displayed below. Upload proof and transaction/Till ID. Do not upload edited or false proof.</div>
+    <p><b>JazzCash:</b> <%= jazzcashTitle || 'Not configured' %> — <%= jazzcashNumber || 'Not configured' %></p>
+    <p><b>Easypaisa:</b> <%= easypaisaTitle || 'Not configured' %> — <%= easypaisaNumber || 'Not configured' %></p>
+    <% if (msg) { %>
+      <div class="notice <%= ok ? 'success' : '' %>"><%= msg %></div>
+    <% } %>
+    <form method="post" action="/member/fund" enctype="multipart/form-data">
+      <input type="hidden" name="csrf" value="<%= csrf %>">
+      <label>Amount</label>
+      <input type="number" name="amount" min="1" max="1000000" required>
+      <label>Payment method</label>
+      <select name="method">
+        <option>JazzCash</option>
+        <option>Easypaisa</option>
+      </select>
+      <label>Sender name</label>
+      <input name="sender" required>
+      <label>Till ID / Transaction ID</label>
+      <input name="transaction_id" required>
+      <label>Payment screenshot</label>
+      <input type="file" name="proof" accept="image/jpeg,image/png,image/webp" required>
+      <p><button class="btn">Submit for review</button></p>
+    </form>
+  </div>
+</main>
+<%- include('../partials/footer') %>

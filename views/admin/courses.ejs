@@ -1,0 +1,52 @@
+<%- include('../partials/header') %>
+<main class="wrap">
+  <h1>Manage Courses</h1>
+  <div class="adminnav">
+    <a href="/admin">Dashboard</a>
+  </div>
+  <% if (msg) { %>
+    <div class="notice <%= ok ? 'success' : '' %>"><%= msg %></div>
+  <% } %>
+  <form class="formbox" method="post" action="/admin/courses" enctype="multipart/form-data">
+    <input type="hidden" name="csrf" value="<%= csrf %>">
+    <h2>Add course</h2>
+    <label>Course title</label>
+    <input name="title" required>
+    <label>Description</label>
+    <textarea name="description"></textarea>
+    <label>Price (Rs.)</label>
+    <input type="number" min="1" name="price" required>
+    <label>Thumbnail (1280×720 recommended)</label>
+    <input type="file" name="thumbnail" accept="image/jpeg,image/png,image/webp">
+    <label><input type="checkbox" name="trending" value="1" style="width:auto"> Show in Trending</label>
+    <button class="btn">Add course</button>
+  </form>
+  <div class="tablewrap">
+    <table class="table">
+      <tr>
+        <th>Course</th>
+        <th>Price</th>
+        <th>Status</th>
+        <th>Action</th>
+      </tr>
+      <% rows.forEach((r) => { %>
+        <tr>
+          <td><%= r.title %></td>
+          <td><%= money(r.price) %></td>
+          <td><%= r.is_active ? 'Active' : 'Hidden' %></td>
+          <td>
+            <% if (r.is_active) { %>
+              <form method="post" action="/admin/courses">
+                <input type="hidden" name="csrf" value="<%= csrf %>">
+                <input type="hidden" name="action" value="delete">
+                <input type="hidden" name="id" value="<%= r.id %>">
+                <button class="btn danger">Hide</button>
+              </form>
+            <% } %>
+          </td>
+        </tr>
+      <% }) %>
+    </table>
+  </div>
+</main>
+<%- include('../partials/footer') %>

@@ -1,0 +1,29 @@
+<%- include('../partials/header') %>
+<main class="wrap">
+  <div class="formbox">
+    <h2>Admin Verification Code</h2>
+    <p class="muted">Enter the 6-digit verification code sent to <b><%= email %></b>.</p>
+    <% if (previewCode) { %>
+      <div class="notice">Preview mode (no email provider configured): your verification code is <b><%= previewCode %></b>. Set RESEND_API_KEY and FROM_EMAIL in Vercel for real email delivery.</div>
+    <% } %>
+    <% if (msg) { %>
+      <div class="notice success"><%= msg %></div>
+    <% } %>
+    <% if (err) { %>
+      <div class="notice"><%= err %></div>
+    <% } %>
+    <form method="post" action="/admin/verify-otp">
+      <input type="hidden" name="csrf" value="<%= csrf %>">
+      <label>6-digit verification code</label>
+      <input name="otp" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" placeholder="123456" required>
+      <p><button class="btn">Verify &amp; Open Dashboard</button></p>
+    </form>
+    <form method="post" action="/admin/verify-otp" class="inline">
+      <input type="hidden" name="csrf" value="<%= csrf %>">
+      <input type="hidden" name="action" value="resend">
+      <button class="btn alt">Resend code</button>
+    </form>
+    <p class="small"><a href="/admin/login">Back to admin login</a></p>
+  </div>
+</main>
+<%- include('../partials/footer') %>

@@ -1,0 +1,33 @@
+<%- include('../partials/header') %>
+<main class="wrap">
+  <h1>Welcome, <%= member.name %></h1>
+  <div class="dashboard">
+    <div class="panel">
+      <b>My learning</b>
+      <% owned.forEach((c) => { %>
+        <p><%= c.title %></p>
+      <% }) %>
+      <% if (!owned.length) { %>
+        <p class="muted">Your purchased courses will appear here.</p>
+      <% } %>
+    </div>
+    <div class="panel">
+      <b>MEMBER FUND</b>
+      <h2 class="gold"><%= money(member.wallet_balance) %></h2>
+      <a class="btn" href="/member/fund">+ Add Fund</a>
+    </div>
+  </div>
+  <h2>Available courses</h2>
+  <% courses.forEach((c) => { %>
+    <div class="panel" style="margin:9px 0">
+      <b><%= c.title %></b> — <%= money(c.price) %>
+      <form class="inline" method="post" action="/member/buy">
+        <input type="hidden" name="csrf" value="<%= csrf %>">
+        <input type="hidden" name="course_id" value="<%= c.id %>">
+        <button class="btn">Buy with wallet</button>
+      </form>
+    </div>
+  <% }) %>
+  <p><a href="/member/logout">Logout</a></p>
+</main>
+<%- include('../partials/footer') %>

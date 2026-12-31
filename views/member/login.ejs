@@ -1,0 +1,21 @@
+<%- include('../partials/header') %>
+<main class="wrap">
+  <form class="formbox" method="post" action="/member/login">
+    <h2>Member login</h2>
+    <p class="small">Sign in with your email and password, then verify the 6-digit code sent to your email.</p>
+    <% if (err) { %>
+      <div class="notice"><%= err %></div>
+    <% } %>
+    <input type="hidden" name="csrf" value="<%= csrf %>">
+    <label>Email</label>
+    <input name="email" type="email" required>
+    <label>Password</label>
+    <input name="password" type="password" required>
+    <p><button class="btn">Continue with Email OTP</button></p>
+    <div class="rowbtn">
+      <a href="/member/register">Create account</a>
+      <a href="/admin/login">Admin login</a>
+    </div>
+  </form>
+</main>
+<%- include('../partials/footer') %>

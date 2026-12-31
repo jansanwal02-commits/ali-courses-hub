@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#0B1630">
+  <title><%= title %></title>
+  <meta name="description" content="Premium Online Courses Platform">
+  <meta property="og:title" content="<%= title %>">
+  <meta property="og:description" content="Premium Online Courses Platform">
+  <link rel="stylesheet" href="/assets/style.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="/">
+    <% if (logoSrc) { %>
+      <img src="<%= logoSrc %>" alt="ALI COURSES HUB">
+    <% } else { %>
+      <span class="brandmark">A</span>
+      <span class="brandname">ALI COURSES<small>H U B ━━━━━</small></span>
+    <% } %>
+  </a>
+  <nav>
+    <a href="/">Home</a>
+    <a href="/#courses">Courses</a>
+    <a href="/member/login">Member</a>
+  </nav>
+</header>

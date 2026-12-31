@@ -1,0 +1,36 @@
+<%- include('../partials/header') %>
+<main class="wrap">
+  <div class="formbox">
+    <h2><%= needsSetup ? 'Admin Setup' : 'Admin Login' %></h2>
+    <p class="small">Designated admin email: <b><%= adminEmail %></b></p>
+    <% if (msg) { %>
+      <div class="notice success"><%= msg %></div>
+    <% } %>
+    <% if (err) { %>
+      <div class="notice"><%= err %></div>
+    <% } %>
+    <% if (needsSetup) { %>
+      <div class="notice">First-run setup: create a strong admin password for <b><%= adminEmail %></b>. After saving, this form locks automatically and login will require email + password + 6-digit Email OTP.</div>
+      <form method="post" action="/admin/login">
+        <input type="hidden" name="csrf" value="<%= csrf %>">
+        <input type="hidden" name="action" value="setup">
+        <label>Admin Email</label>
+        <input name="email" type="email" value="<%= adminEmail %>" readonly required>
+        <label>Create Admin Password (10+ characters)</label>
+        <input name="password" type="password" minlength="10" required>
+        <p><button class="btn">Save Admin Password</button></p>
+      </form>
+    <% } else { %>
+      <p class="small">Sign in with your admin password, then verify the 6-digit code sent to <b><%= adminEmail %></b>.</p>
+      <form method="post" action="/admin/login">
+        <input type="hidden" name="csrf" value="<%= csrf %>">
+        <label>Admin Email</label>
+        <input name="email" type="email" value="<%= adminEmail %>" required>
+        <label>Password</label>
+        <input name="password" type="password" required>
+        <p><button class="btn">Continue with Email OTP</button></p>
+      </form>
+    <% } %>
+  </div>
+</main>
+<%- include('../partials/footer') %>

@@ -1,0 +1,67 @@
+<%- include('partials/header') %>
+<main class="wrap">
+  <section class="hero">
+    <span class="eyebrow">✦ YOUR DIGITAL GROWTH SPACE</span>
+    <h1>Learn more.<br><span class="gold">Build your future.</span></h1>
+    <p>Explore practical courses, useful digital skills and learning resources in one carefully curated place. Start learning at your own pace.</p>
+    <a class="btn" href="#courses">Explore courses ↗</a>
+    <a class="btn alt" href="/member/login">Member access</a>
+  </section>
+  <div class="dashboard">
+    <div class="panel">
+      <b>Welcome to your learning space</b>
+      <p class="muted">Sign in to view your purchased courses and learning access.</p>
+      <div class="stats">
+        <div class="stat"><b>VIP</b><small>Member zone</small></div>
+        <div class="stat"><b>Paid</b><small>Courses only</small></div>
+      </div>
+    </div>
+    <div class="panel">
+      <b>MEMBER FUND</b>
+      <h2 class="gold"><%= money(0) %></h2>
+      <small class="muted">Sign in to view wallet</small>
+      <p><a class="btn" href="/member/login">Add Fund</a></p>
+    </div>
+  </div>
+  <div class="sectionhead"><h2>Trending Courses</h2></div>
+  <div class="ticker">
+    <% courses.slice(0, 8).forEach((c) => { %>
+      <span>✦ <%= c.title %></span>
+    <% }) %>
+  </div>
+  <section id="courses">
+    <div class="sectionhead"><h2>All Courses</h2></div>
+    <input class="search" id="q" placeholder="⌕ Search courses..." oninput="filterCourses()">
+    <div class="grid" id="courseGrid">
+      <% courses.forEach((c) => { %>
+        <article class="course">
+          <div class="thumb">
+            <% if (c.thumbnail) { %>
+              <img src="<%= safeAssetUrl(c.thumbnail) %>" alt="<%= c.title %>">
+            <% } else { %>
+              ALI COURSES HUB
+            <% } %>
+          </div>
+          <div class="coursebody">
+            <h3><%= c.title %></h3>
+            <p class="muted"><%= c.description %></p>
+            <div class="price"><%= money(c.price) %></div>
+            <a class="btn" href="/member/login">Buy course</a>
+          </div>
+        </article>
+      <% }) %>
+    </div>
+    <% if (!courses.length) { %>
+      <p class="muted">Courses will appear here soon.</p>
+    <% } %>
+  </section>
+</main>
+<script>
+  function filterCourses() {
+    var q = document.getElementById('q').value.toLowerCase();
+    document.querySelectorAll('#courseGrid .course').forEach(function (x) {
+      x.style.display = x.innerText.toLowerCase().includes(q) ? '' : 'none';
+    });
+  }
+</script>
+<%- include('partials/footer') %>

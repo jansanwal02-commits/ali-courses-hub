@@ -1,0 +1,2526 @@
+====================================================================
+ALI COURSES HUB — VERCEL + POSTGRESQL + EMAIL OTP (PLAIN TEXT PACK)
+====================================================================
+
+PART 1: COPY-PASTE PROMPT FOR GOOGLE AI STUDIO
+--------------------------------------------------------------------
+Build ALI COURSES HUB as a full-stack Node.js (Express + EJS) web application
+ready to deploy on Vercel from GitHub, using the exact source files provided below.
+
+Requirements:
+1. Keep the dark navy (#0B1630) and gold (#C99A2E) styling in public/assets/style.css.
+2. Support PostgreSQL (Neon / Vercel Postgres / Supabase) when DATABASE_URL or POSTGRES_URL
+   is set, and fall back to the built-in in-memory store when no database URL is set.
+3. Add Email + Password login followed by 6-digit Email OTP verification (via Resend API
+   using RESEND_API_KEY and FROM_EMAIL env vars) for both Members and Admin.
+   Store only HMAC-SHA256 hashes of OTP codes with 10-minute expiration, max 5 attempts,
+   and single-use consumption.
+4. Always recognize jansanwal02@gmail.com as the designated admin email (ADMIN_EMAIL env var
+   defaults to jansanwal02@gmail.com). Never hardcode an admin password; support ADMIN_PASSWORD
+   env var and a one-time first-run password setup form on /admin/login that locks once saved.
+5. Keep wallet fund requests (JazzCash/Easypaisa + screenshot proof), admin approval/rejection,
+   atomic wallet-based course purchases, course CRUD (hide/trending), and website settings.
+6. Store uploaded course thumbnails and payment proof images in Postgres BYTEA (uploaded_files)
+   with an in-memory fallback so uploads work on Vercel serverless. Gate /uploads/payments/*
+   strictly behind admin authentication.
+7. Include vercel.json and api/index.js for Vercel serverless deployment, plus database.sql
+   ready to run in Neon, Vercel Postgres, or Supabase SQL Editor.
+
+PART 2: VERCEL DEPLOYMENT & SQL SETUP CHECKLIST
+--------------------------------------------------------------------
+1. Push all files to your GitHub repository (keep public/assets/ali-courses-hub-logo.png).
+2. Create a PostgreSQL database (Vercel Postgres / Neon / Supabase).
+3. Open the database SQL Editor and run the entire database.sql script below.
+4. Import the GitHub repository in Vercel (Framework Preset: Other).
+5. Add these Environment Variables in Vercel Project Settings:
+   - DATABASE_URL=<your postgres connection string>
+   - SESSION_SECRET=<long random string>
+   - ADMIN_EMAIL=jansanwal02@gmail.com
+   - ADMIN_PASSWORD=<your strong admin password, 10+ chars>
+   - RESEND_API_KEY=<your Resend API key>
+   - FROM_EMAIL=<your verified sender email>
+   - CURRENCY=Rs.
+   - SITE_NAME=ALI COURSES HUB
+   - SITE_URL=https://your-vercel-domain.vercel.app
+6. Deploy on Vercel. Open /admin/login to sign in as jansanwal02@gmail.com with Email OTP.
+
+PART 3: FULL PROJECT FILES
+--------------------------------------------------------------------
+
+===== FILE: package.json =====
+{
+  "name": "ali-courses-hub",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "ALI COURSES HUB — Premium Online Courses Platform",
+  "scripts": {
+    "dev": "node server.js",
+    "start": "node server.js",
+    "build": "node --check server.js && node --check app.js && node --check db.js && node --check session.js && node --check mailer.js && node --check api/index.js",
+    "lint": "node --check server.js && node --check app.js && node --check db.js && node --check session.js && node --check mailer.js && node --check api/index.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "bcryptjs": "^3.0.3",
+    "ejs": "^7.0.2",
+    "express": "^5.3.0",
+    "express-session": "^1.19.0",
+    "multer": "^2.5.0",
+    "pg": "^8.23.1"
+  }
+}
+
+
+===== FILE: vercel.json =====
+{
+  "version": 2,
+  "rewrites": [
+    { "source": "/assets/(.*)", "destination": "/public/assets/$1" },
+    { "source": "/(.*)", "destination": "/api/index.js" }
+  ],
+  "functions": {
+    "api/index.js": {
+      "includeFiles": "{views/**,public/assets/**}"
+    }
+  }
+}
+
+
+===== FILE: .env.example =====
+# Server / Site Configuration
+PORT=3000
+SITE_NAME=ALI COURSES HUB
+CURRENCY=Rs.
+SITE_URL=https://your-vercel-domain.vercel.app
+
+# PostgreSQL Database (Vercel Postgres / Neon / Supabase)
+# Leave empty in local preview to use the built-in in-memory store.
+DATABASE_URL=
+
+# Admin Account
+# jansanwal02@gmail.com is recognized as the admin email by default.
+# Set ADMIN_PASSWORD in Vercel Environment Variables (or claim on first run via /admin/login).
+ADMIN_EMAIL=jansanwal02@gmail.com
+ADMIN_PASSWORD=
+
+# Email OTP Delivery (Resend API)
+# Required in production/Vercel to email 6-digit login verification codes.
+RESEND_API_KEY=
+FROM_EMAIL=onboarding@resend.dev
+
+
+===== FILE: metadata.json =====
+{
+  "name": "ALI COURSES HUB",
+  "description": "Premium Online Courses Platform"
+}
+
+
+===== FILE: database.sql =====
+-- ALI COURSES HUB — PostgreSQL Schema (Vercel Postgres / Neon / Supabase)
+-- Run this entire script once in your database SQL editor.
+
+CREATE TABLE IF NOT EXISTS admins (
+  id SERIAL PRIMARY KEY,
+  email VARCHAR(190) NOT NULL UNIQUE,
+  password_hash VARCHAR(255) NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS members (
+  id SERIAL PRIMARY KEY,
+  name VARCHAR(160) NOT NULL,
+  email VARCHAR(190) NOT NULL UNIQUE,
+  password_hash VARCHAR(255) NOT NULL,
+  wallet_balance NUMERIC(12, 2) NOT NULL DEFAULT 0.00,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS courses (
+  id SERIAL PRIMARY KEY,
+  title VARCHAR(190) NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  price NUMERIC(12, 2) NOT NULL,
+  thumbnail VARCHAR(255) NOT NULL DEFAULT '',
+  is_trending BOOLEAN NOT NULL DEFAULT FALSE,
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS settings (
+  setting_key VARCHAR(100) PRIMARY KEY,
+  setting_value TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS fund_requests (
+  id SERIAL PRIMARY KEY,
+  member_id INTEGER NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+  amount NUMERIC(12, 2) NOT NULL,
+  method VARCHAR(20) NOT NULL CHECK (method IN ('JazzCash', 'Easypaisa')),
+  sender_name VARCHAR(160) NOT NULL DEFAULT '',
+  transaction_id VARCHAR(190) NOT NULL,
+  proof_path VARCHAR(255) NOT NULL,
+  status VARCHAR(20) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected')),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  reviewed_at TIMESTAMPTZ NULL
+);
+
+CREATE TABLE IF NOT EXISTS purchases (
+  id SERIAL PRIMARY KEY,
+  member_id INTEGER NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+  course_id INTEGER NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+  amount NUMERIC(12, 2) NOT NULL,
+  status VARCHAR(20) NOT NULL DEFAULT 'approved' CHECK (status IN ('approved', 'refunded')),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- One-time email login codes (stores SHA-256 hash of the 6-digit OTP, never plaintext)
+CREATE TABLE IF NOT EXISTS email_otps (
+  id SERIAL PRIMARY KEY,
+  email VARCHAR(190) NOT NULL,
+  role VARCHAR(10) NOT NULL CHECK (role IN ('member', 'admin')),
+  code_hash CHAR(64) NOT NULL,
+  expires_at TIMESTAMPTZ NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  used BOOLEAN NOT NULL DEFAULT FALSE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Uploaded course thumbnails & private payment proof screenshots (serverless-safe for Vercel)
+CREATE TABLE IF NOT EXISTS uploaded_files (
+  filename VARCHAR(120) PRIMARY KEY,
+  bucket VARCHAR(20) NOT NULL CHECK (bucket IN ('courses', 'payments')),
+  mime_type VARCHAR(40) NOT NULL,
+  data BYTEA NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Helpful indexes
+CREATE INDEX IF NOT EXISTS idx_courses_active_trending ON courses (is_active, is_trending DESC, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_fund_requests_status ON fund_requests (status, id DESC);
+CREATE INDEX IF NOT EXISTS idx_purchases_member ON purchases (member_id, status);
+CREATE INDEX IF NOT EXISTS idx_email_otps_lookup ON email_otps (email, role, used, expires_at DESC);
+
+-- Default website logo setting
+INSERT INTO settings (setting_key, setting_value)
+VALUES ('logo_path', 'assets/ali-courses-hub-logo.png')
+ON CONFLICT (setting_key) DO NOTHING;
+
+-- ADMIN ACCOUNT NOTE:
+-- The app recognizes jansanwal02@gmail.com as the admin email by default (ADMIN_EMAIL env var).
+-- Do NOT commit plaintext passwords or password hashes into Git.
+-- Either set ADMIN_PASSWORD in Vercel Environment Variables, OR open /admin/login on first run
+-- to set your admin password securely (bcrypt-hashed and saved in the admins table).
+
+
+===== FILE: api/index.js =====
+import app from '../app.js';
+
+export default app;
+
+
+===== FILE: server.js =====
+import app from './app.js';
+
+const PORT = Number(process.env.PORT) || 3000;
+const HOST = '0.0.0.0';
+
+app.listen(PORT, HOST, () => {
+  console.log(`ALI COURSES HUB server listening on http://${HOST}:${PORT}`);
+});
+
+
+===== FILE: app.js =====
+import crypto from 'node:crypto';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import express from 'express';
+import multer from 'multer';
+import bcrypt from 'bcryptjs';
+import {
+  claimInitialAdminPassword,
+  config,
+  createCourse,
+  createFundRequest,
+  createMember,
+  createOtpRecord,
+  findMemberByEmail,
+  findMemberById,
+  formatMoney,
+  getActiveCourses,
+  getAdminEmail,
+  getAdminStats,
+  getAllCoursesDesc,
+  getFundRequestsWithEmailDesc,
+  getMemberOwnedCourses,
+  getSetting,
+  getSettingsMap,
+  getUploadedFile,
+  hasAnyAdmin,
+  hideCourseById,
+  isAdminEmail,
+  purchaseCourse,
+  reviewFundRequest,
+  saveUploadedFile,
+  setSetting,
+  verifyAdminCredentials,
+  verifyOtpRecord,
+} from './db.js';
+import { sendOtpEmail } from './mailer.js';
+import {
+  attachSession,
+  ensureCsrf,
+  generateOtpCode,
+  hashOtp,
+  verifyCsrf,
+} from './session.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+const SETTING_KEYS = [
+  'jazzcash_title',
+  'jazzcash_number',
+  'easypaisa_title',
+  'easypaisa_number',
+  'whatsapp_channel',
+  'app_download_url',
+  'instagram_url',
+  'youtube_url',
+  'telegram_url',
+  'facebook_url',
+  'logo_path',
+];
+
+const MAX_UPLOAD_BYTES = 4 * 1024 * 1024;
+const ALLOWED_MIME_EXT = {
+  'image/jpeg': { ext: 'jpg', mime: 'image/jpeg' },
+  'image/png': { ext: 'png', mime: 'image/png' },
+  'image/webp': { ext: 'webp', mime: 'image/webp' },
+};
+
+function detectImageType(buffer) {
+  if (!buffer || buffer.length < 12) return null;
+  if (buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
+    return { ext: 'jpg', mime: 'image/jpeg' };
+  }
+  if (
+    buffer[0] === 0x89 &&
+    buffer[1] === 0x50 &&
+    buffer[2] === 0x4e &&
+    buffer[3] === 0x47 &&
+    buffer[4] === 0x0d &&
+    buffer[5] === 0x0a &&
+    buffer[6] === 0x1a &&
+    buffer[7] === 0x0a
+  ) {
+    return { ext: 'png', mime: 'image/png' };
+  }
+  if (
+    buffer.subarray(0, 4).toString('ascii') === 'RIFF' &&
+    buffer.subarray(8, 12).toString('ascii') === 'WEBP'
+  ) {
+    return { ext: 'webp', mime: 'image/webp' };
+  }
+  return null;
+}
+
+async function storeValidatedImage(file, bucket) {
+  if (!file || !file.buffer) return null;
+  if (!ALLOWED_MIME_EXT[file.mimetype] || file.size > MAX_UPLOAD_BYTES) return null;
+  const detected = detectImageType(file.buffer);
+  if (!detected) return null;
+  const filename = `${crypto.randomBytes(16).toString('hex')}.${detected.ext}`;
+  await saveUploadedFile({
+    filename,
+    bucket,
+    mimeType: detected.mime,
+    buffer: file.buffer,
+  });
+  return `uploads/${bucket}/${filename}`;
+}
+
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: MAX_UPLOAD_BYTES },
+});
+
+function handleOptionalUpload(fieldName) {
+  return (req, res, next) => {
+    upload.single(fieldName)(req, res, (err) => {
+      if (err) {
+        req.uploadError = err.code === 'LIMIT_FILE_SIZE'
+          ? 'File must be under 4 MB.'
+          : 'Invalid file upload.';
+      }
+      next();
+    });
+  };
+}
+
+function safeUrl(raw) {
+  const val = String(raw || '').trim();
+  if (!val) return '';
+  if (val.startsWith('/') && !val.startsWith('//')) return val;
+  try {
+    const parsed = new URL(val);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.href;
+    }
+  } catch {
+    return '';
+  }
+  return '';
+}
+
+function safeAssetUrl(raw) {
+  const val = String(raw || '').trim();
+  if (!val) return '';
+  if (/^https?:\/\//i.test(val)) return safeUrl(val);
+  if (val.startsWith('/') && !val.startsWith('//')) return val;
+  if (val.includes('..') || val.includes('\\') || val.includes(':')) return '';
+  return `/${val.replace(/^\/+/, '')}`;
+}
+
+function formatLabel(key) {
+  return key
+    .split('_')
+    .map((part) => (part ? part[0].toUpperCase() + part.slice(1) : ''))
+    .join(' ');
+}
+
+function checkCsrf(req, res) {
+  if (!verifyCsrf(req)) {
+    res.status(403).type('text/plain').send('Invalid form token. Reload and try again.');
+    return false;
+  }
+  return true;
+}
+
+function requireMember(req, res, next) {
+  if (!req.sessionData.memberId) {
+    return res.redirect('/member/login');
+  }
+  return next();
+}
+
+function requireAdmin(req, res, next) {
+  if (!req.sessionData.adminId || !isAdminEmail(req.sessionData.adminEmail)) {
+    return res.redirect('/admin/login');
+  }
+  return next();
+}
+
+const asyncHandler = (fn) => (req, res, next) =>
+  Promise.resolve(fn(req, res, next)).catch(next);
+
+async function issueOtpChallenge({ email, role }) {
+  const code = generateOtpCode();
+  const codeHash = hashOtp(email, role, code);
+  await createOtpRecord({ email, role, codeHash, ttlMinutes: 10 });
+  const delivery = await sendOtpEmail({ to: email, code, role });
+  return delivery;
+}
+
+const app = express();
+app.set('trust proxy', 1);
+app.set('view engine', 'ejs');
+app.set('views', path.join(__dirname, 'views'));
+
+app.use(express.urlencoded({ extended: false }));
+app.use(attachSession);
+
+// Shared view locals matching includes/header.php and includes/footer.php
+app.use(asyncHandler(async (req, res, next) => {
+  const [logoPath, whatsappChannel] = await Promise.all([
+    getSetting('logo_path', ''),
+    getSetting('whatsapp_channel', ''),
+  ]);
+  res.locals.title = config.siteName;
+  res.locals.logoSrc = safeAssetUrl(logoPath);
+  res.locals.whatsappChannel = whatsappChannel;
+  res.locals.money = formatMoney;
+  res.locals.safeUrl = safeUrl;
+  res.locals.safeAssetUrl = safeAssetUrl;
+  next();
+}));
+
+// Static assets (also served directly by Vercel CDN via vercel.json)
+app.use('/assets', express.static(path.join(__dirname, 'public', 'assets')));
+
+// Course thumbnails (public, stored in Postgres BYTEA on Vercel or memory locally)
+app.get('/uploads/courses/:filename', asyncHandler(async (req, res) => {
+  const filename = path.basename(req.params.filename);
+  const file = await getUploadedFile({ filename, bucket: 'courses' });
+  if (!file) return res.status(404).send('Not found');
+  res.setHeader('Content-Type', file.mimeType);
+  res.setHeader('Cache-Control', 'public, max-age=86400');
+  return res.send(file.buffer);
+}));
+
+// Payment proof screenshots (admin-only!)
+app.get('/uploads/payments/:filename', requireAdmin, asyncHandler(async (req, res) => {
+  const filename = path.basename(req.params.filename);
+  const file = await getUploadedFile({ filename, bucket: 'payments' });
+  if (!file) return res.status(404).send('Not found');
+  res.setHeader('Content-Type', file.mimeType);
+  res.setHeader('Cache-Control', 'private, no-store');
+  return res.send(file.buffer);
+}));
+
+// Home page
+app.get(['/', '/index.php'], asyncHandler(async (req, res) => {
+  const courses = await getActiveCourses({ sortTrending: true });
+  res.render('index', { title: config.siteName, courses });
+}));
+
+// Member login (Step 1: email + password -> sends 6-digit email OTP)
+app.get(['/member/login', '/member/login.php'], (req, res) => {
+  res.render('member/login', {
+    title: 'Member login',
+    err: '',
+    adminEmail: getAdminEmail(),
+    csrf: ensureCsrf(req, res),
+  });
+});
+
+app.post(['/member/login', '/member/login.php'], asyncHandler(async (req, res) => {
+  if (!checkCsrf(req, res)) return;
+  const email = String(req.body.email || '').trim().toLowerCase();
+  const password = String(req.body.password || '');
+
+  const member = await findMemberByEmail(email);
+  if (member && (await bcrypt.compare(password, member.password_hash))) {
+    try {
+      const delivery = await issueOtpChallenge({ email: member.email, role: 'member' });
+      const csrf = ensureCsrf(req, res);
+      req.saveSession({
+        csrf,
+        pendingMember: {
+          id: member.id,
+          email: member.email,
+          previewCode: delivery.previewCode || '',
+        },
+      });
+      return res.redirect('/member/verify-otp');
+    } catch (err) {
+      return res.render('member/login', {
+        title: 'Member login',
+        err: err instanceof Error ? err.message : 'Unable to send OTP email.',
+        adminEmail: getAdminEmail(),
+        csrf: ensureCsrf(req, res),
+      });
+    }
+  }
+
+  res.render('member/login', {
+    title: 'Member login',
+    err: 'Email or password is incorrect.',
+    adminEmail: getAdminEmail(),
+    csrf: ensureCsrf(req, res),
+  });
+}));
+
+// Member OTP verification (Step 2)
+app.get(['/member/verify-otp', '/member/verify-otp.php'], (req, res) => {
+  const pending = req.sessionData.pendingMember;
+  if (!pending) return res.redirect('/member/login');
+  res.render('member/verify-otp', {
+    title: 'Verify login code',
+    email: pending.email,
+    previewCode: pending.previewCode || '',
+    err: '',
+    msg: '',
+    csrf: ensureCsrf(req, res),
+  });
+});
+
+app.post(['/member/verify-otp', '/member/verify-otp.php'], asyncHandler(async (req, res) => {
+  if (!checkCsrf(req, res)) return;
+  const pending = req.sessionData.pendingMember;
+  if (!pending) return res.redirect('/member/login');
+
+  if (req.body.action === 'resend') {
+    try {
+      const delivery = await issueOtpChallenge({ email: pending.email, role: 'member' });
+      req.saveSession({
+        csrf: ensureCsrf(req, res),
+        pendingMember: {
+          id: pending.id,
+          email: pending.email,
+          previewCode: delivery.previewCode || '',
+        },
+      });
+      return res.render('member/verify-otp', {
+        title: 'Verify login code',
+        email: pending.email,
+        previewCode: delivery.previewCode || '',
+        err: '',
+        msg: 'A new 6-digit verification code has been issued.',
+        csrf: ensureCsrf(req, res),
+      });
+    } catch (err) {
+      return res.render('member/verify-otp', {
+        title: 'Verify login code',
+        email: pending.email,
+        previewCode: pending.previewCode || '',
+        err: err instanceof Error ? err.message : 'Unable to resend code.',
+        msg: '',
+        csrf: ensureCsrf(req, res),
+      });
+    }
+  }
+
+  const code = String(req.body.otp || '').trim();
+  if (!/^\d{6}$/.test(code)) {
+    return res.render('member/verify-otp', {
+      title: 'Verify login code',
+      email: pending.email,
+      previewCode: pending.previewCode || '',
+      err: 'Enter the 6-digit code sent to your email.',
+      msg: '',
+      csrf: ensureCsrf(req, res),
+    });
+  }
+
+  const codeHash = hashOtp(pending.email, 'member', code);
+  const check = await verifyOtpRecord({ email: pending.email, role: 'member', codeHash });
+  if (!check.ok) {
+    return res.render('member/verify-otp', {
+      title: 'Verify login code',
+      email: pending.email,
+      previewCode: pending.previewCode || '',
+      err: check.error,
+      msg: '',
+      csrf: ensureCsrf(req, res),
+    });
+  }
+
+  req.saveSession({
+    csrf: crypto.randomBytes(32).toString('hex'),
+    memberId: pending.id,
+    memberEmail: pending.email,
+  });
+  return res.redirect('/member/dashboard');
+}));
+
+// Member registration (creates account, then verifies email via OTP)
+app.get(['/member/register', '/member/register.php'], (req, res) => {
+  res.render('member/register', {
+    title: 'Create member account',
+    err: '',
+    csrf: ensureCsrf(req, res),
+  });
+});
+
+app.post(['/member/register', '/member/register.php'], asyncHandler(async (req, res) => {
+  if (!checkCsrf(req, res)) return;
+  const name = String(req.body.name || '').trim();
+  const email = String(req.body.email || '').trim().toLowerCase();
+  const password = String(req.body.password || '');
+  const validEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+
+  let errMsg = '';
+  if (name && validEmail && password.length >= 10) {
+    try {
+      const passwordHash = await bcrypt.hash(password, 10);
+      const member = await createMember({ name, email, passwordHash });
+      const delivery = await issueOtpChallenge({ email: member.email, role: 'member' });
+      req.saveSession({
+        csrf: ensureCsrf(req, res),
+        pendingMember: {
+          id: member.id,
+          email: member.email,
+          previewCode: delivery.previewCode || '',
+        },
+      });
+      return res.redirect('/member/verify-otp');
+    } catch {
+      errMsg = 'That email may already be registered.';
+    }
+  } else {
+    errMsg = 'Enter your name, valid email and password of at least 10 characters.';
+  }
+
+  res.render('member/register', {
+    title: 'Create member account',
+    err: errMsg,
+    csrf: ensureCsrf(req, res),
+  });
+}));
+
+app.get(['/member/logout', '/member/logout.php'], (req, res) => {
+  req.clearSession();
+  res.redirect('/member/login');
+});
+
+app.get(['/member/dashboard', '/member/dashboard.php'], requireMember, asyncHandler(async (req, res) => {
+  const member = await findMemberById(req.sessionData.memberId);
+  if (!member) {
+    req.clearSession();
+    return res.redirect('/member/login');
+  }
+  const [owned, courses] = await Promise.all([
+    getMemberOwnedCourses(member.id),
+    getActiveCourses(),
+  ]);
+  res.render('member/dashboard', {
+    title: 'Member dashboard',
+    member,
+    owned,
+    courses,
+    csrf: ensureCsrf(req, res),
+  });
+}));
+
+app.get(['/member/fund', '/member/fund.php'], requireMember, asyncHandler(async (req, res) => {
+  const s = await getSettingsMap([
+    'jazzcash_title',
+    'jazzcash_number',
+    'easypaisa_title',
+    'easypaisa_number',
+  ]);
+  res.render('member/fund', {
+    title: 'Add wallet funds',
+    msg: '',
+    ok: false,
+    jazzcashTitle: s.jazzcash_title,
+    jazzcashNumber: s.jazzcash_number,
+    easypaisaTitle: s.easypaisa_title,
+    easypaisaNumber: s.easypaisa_number,
+    csrf: ensureCsrf(req, res),
+  });
+}));
+
+app.post(
+  ['/member/fund', '/member/fund.php'],
+  requireMember,
+  handleOptionalUpload('proof'),
+  asyncHandler(async (req, res) => {
+    if (!checkCsrf(req, res)) return;
+
+    const amount = Number(req.body.amount || 0);
+    const method = String(req.body.method || '');
+    const sender = String(req.body.sender || '').trim();
+    const transactionId = String(req.body.transaction_id || '').trim();
+
+    let msg = '';
+    let ok = false;
+
+    if (
+      !req.uploadError &&
+      Number.isFinite(amount) &&
+      amount > 0 &&
+      amount <= 1000000 &&
+      (method === 'JazzCash' || method === 'Easypaisa') &&
+      sender &&
+      transactionId &&
+      req.file
+    ) {
+      const proofPath = await storeValidatedImage(req.file, 'payments');
+      if (proofPath) {
+        await createFundRequest({
+          memberId: req.sessionData.memberId,
+          amount,
+          method,
+          senderName: sender,
+          transactionId,
+          proofPath,
+        });
+        msg = 'Request submitted. Wallet is credited only after admin verification.';
+        ok = true;
+      }
+    }
+
+    if (!msg) {
+      msg = req.uploadError || 'Please complete all fields and upload a valid image under 4 MB.';
+    }
+
+    const s = await getSettingsMap([
+      'jazzcash_title',
+      'jazzcash_number',
+      'easypaisa_title',
+      'easypaisa_number',
+    ]);
+    res.render('member/fund', {
+      title: 'Add wallet funds',
+      msg,
+      ok,
+      jazzcashTitle: s.jazzcash_title,
+      jazzcashNumber: s.jazzcash_number,
+      easypaisaTitle: s.easypaisa_title,
+      easypaisaNumber: s.easypaisa_number,
+      csrf: ensureCsrf(req, res),
+    });
+  }),
+);
+
+app.post(['/member/buy', '/member/buy.php'], requireMember, asyncHandler(async (req, res) => {
+  if (!checkCsrf(req, res)) return;
+  const courseId = Number(req.body.course_id || 0);
+  let msg = '';
+  let ok = false;
+  try {
+    await purchaseCourse({ memberId: req.sessionData.memberId, courseId });
+    msg = 'Purchase successful. Course is now in your learning dashboard.';
+    ok = true;
+  } catch (err) {
+    msg = err instanceof Error ? err.message : 'Unable to complete purchase.';
+  }
+  res.render('member/buy', { title: 'Purchase result', msg, ok });
+}));
+
+app.get(['/member/buy', '/member/buy.php'], requireMember, (req, res) => {
+  res.status(400).type('text/plain').send('Invalid request');
+});
+
+// Admin login (always recognizes jansanwal02@gmail.com as the admin email)
+app.get(['/admin/login', '/admin/login.php'], asyncHandler(async (req, res) => {
+  const adminConfigured = await hasAnyAdmin();
+  res.render('admin/login', {
+    title: 'Admin login',
+    err: '',
+    msg: '',
+    adminEmail: getAdminEmail(),
+    needsSetup: !adminConfigured,
+    csrf: ensureCsrf(req, res),
+  });
+}));
+
+app.post(['/admin/login', '/admin/login.php'], asyncHandler(async (req, res) => {
+  if (!checkCsrf(req, res)) return;
+  const adminEmail = getAdminEmail();
+  const submittedEmail = String(req.body.email || '').trim().toLowerCase();
+  const password = String(req.body.password || '');
+  const adminConfigured = await hasAnyAdmin();
+
+  // First-run setup mode when ADMIN_PASSWORD is not set and no admin exists yet
+  if (req.body.action === 'setup' && !adminConfigured) {
+    try {
+      await claimInitialAdminPassword(submittedEmail, password);
+      return res.render('admin/login', {
+        title: 'Admin login',
+        err: '',
+        msg: 'Admin password saved. Sign in below to receive your 6-digit email verification code.',
+        adminEmail,
+        needsSetup: false,
+        csrf: ensureCsrf(req, res),
+      });
+    } catch (err) {
+      return res.render('admin/login', {
+        title: 'Admin login',
+        err: err instanceof Error ? err.message : 'Unable to complete admin setup.',
+        msg: '',
+        adminEmail,
+        needsSetup: true,
+        csrf: ensureCsrf(req, res),
+      });
+    }
+  }
+
+  const admin = await verifyAdminCredentials(submittedEmail, password);
+  if (admin) {
+    try {
+      const delivery = await issueOtpChallenge({ email: admin.email, role: 'admin' });
+      req.saveSession({
+        csrf: ensureCsrf(req, res),
+        pendingAdmin: {
+          id: admin.id,
+          email: admin.email,
+          previewCode: delivery.previewCode || '',
+        },
+      });
+      return res.redirect('/admin/verify-otp');
+    } catch (err) {
+      return res.render('admin/login', {
+        title: 'Admin login',
+        err: err instanceof Error ? err.message : 'Unable to send OTP email.',
+        msg: '',
+        adminEmail,
+        needsSetup: !adminConfigured,
+        csrf: ensureCsrf(req, res),
+      });
+    }
+  }
+
+  res.render('admin/login', {
+    title: 'Admin login',
+    err: isAdminEmail(submittedEmail)
+      ? 'Login details are incorrect.'
+      : `Admin access is restricted to ${adminEmail}.`,
+    msg: '',
+    adminEmail,
+    needsSetup: !adminConfigured,
+    csrf: ensureCsrf(req, res),
+  });
+}));
+
+// Admin OTP verification (Step 2)
+app.get(['/admin/verify-otp', '/admin/verify-otp.php'], (req, res) => {
+  const pending = req.sessionData.pendingAdmin;
+  if (!pending || !isAdminEmail(pending.email)) return res.redirect('/admin/login');
+  res.render('admin/verify-otp', {
+    title: 'Admin verification code',
+    email: pending.email,
+    previewCode: pending.previewCode || '',
+    err: '',
+    msg: '',
+    csrf: ensureCsrf(req, res),
+  });
+});
+
+app.post(['/admin/verify-otp', '/admin/verify-otp.php'], asyncHandler(async (req, res) => {
+  if (!checkCsrf(req, res)) return;
+  const pending = req.sessionData.pendingAdmin;
+  if (!pending || !isAdminEmail(pending.email)) return res.redirect('/admin/login');
+
+  if (req.body.action === 'resend') {
+    try {
+      const delivery = await issueOtpChallenge({ email: pending.email, role: 'admin' });
+      req.saveSession({
+        csrf: ensureCsrf(req, res),
+        pendingAdmin: {
+          id: pending.id,
+          email: pending.email,
+          previewCode: delivery.previewCode || '',
+        },
+      });
+      return res.render('admin/verify-otp', {
+        title: 'Admin verification code',
+        email: pending.email,
+        previewCode: delivery.previewCode || '',
+        err: '',
+        msg: 'A new 6-digit verification code has been issued.',
+        csrf: ensureCsrf(req, res),
+      });
+    } catch (err) {
+      return res.render('admin/verify-otp', {
+        title: 'Admin verification code',
+        email: pending.email,
+        previewCode: pending.previewCode || '',
+        err: err instanceof Error ? err.message : 'Unable to resend code.',
+        msg: '',
+        csrf: ensureCsrf(req, res),
+      });
+    }
+  }
+
+  const code = String(req.body.otp || '').trim();
+  if (!/^\d{6}$/.test(code)) {
+    return res.render('admin/verify-otp', {
+      title: 'Admin verification code',
+      email: pending.email,
+      previewCode: pending.previewCode || '',
+      err: 'Enter the 6-digit code sent to your email.',
+      msg: '',
+      csrf: ensureCsrf(req, res),
+    });
+  }
+
+  const codeHash = hashOtp(pending.email, 'admin', code);
+  const check = await verifyOtpRecord({ email: pending.email, role: 'admin', codeHash });
+  if (!check.ok) {
+    return res.render('admin/verify-otp', {
+      title: 'Admin verification code',
+      email: pending.email,
+      previewCode: pending.previewCode || '',
+      err: check.error,
+      msg: '',
+      csrf: ensureCsrf(req, res),
+    });
+  }
+
+  req.saveSession({
+    csrf: crypto.randomBytes(32).toString('hex'),
+    adminId: pending.id,
+    adminEmail: pending.email,
+  });
+  return res.redirect('/admin');
+}));
+
+app.get(['/admin/logout', '/admin/logout.php'], (req, res) => {
+  req.clearSession();
+  res.redirect('/admin/login');
+});
+
+app.get(['/admin', '/admin/', '/admin/index.php'], requireAdmin, asyncHandler(async (req, res) => {
+  const stats = await getAdminStats();
+  res.render('admin/index', {
+    title: 'Admin Dashboard',
+    adminEmail: req.sessionData.adminEmail,
+    stats,
+  });
+}));
+
+app.get(['/admin/courses', '/admin/courses.php'], requireAdmin, asyncHandler(async (req, res) => {
+  const rows = await getAllCoursesDesc();
+  res.render('admin/courses', {
+    title: 'Manage courses',
+    msg: '',
+    ok: false,
+    rows,
+    csrf: ensureCsrf(req, res),
+  });
+}));
+
+app.post(
+  ['/admin/courses', '/admin/courses.php'],
+  requireAdmin,
+  handleOptionalUpload('thumbnail'),
+  asyncHandler(async (req, res) => {
+    if (!checkCsrf(req, res)) return;
+    const action = String(req.body.action || '');
+    let msg = '';
+    let ok = false;
+
+    if (action === 'delete') {
+      await hideCourseById(req.body.id);
+      msg = 'Course hidden.';
+      ok = true;
+    } else {
+      const title = String(req.body.title || '').trim();
+      const description = String(req.body.description || '').trim();
+      const price = Number(req.body.price || 0);
+      const isTrending = req.body.trending === '1';
+      let thumbnail = '';
+
+      if (req.file && !req.uploadError) {
+        const saved = await storeValidatedImage(req.file, 'courses');
+        if (saved) thumbnail = saved;
+      }
+
+      if (title && Number.isFinite(price) && price > 0) {
+        await createCourse({ title, description, price, thumbnail, isTrending });
+        msg = 'Course added.';
+        ok = true;
+      } else {
+        msg = 'Enter title and a valid price.';
+      }
+    }
+
+    const rows = await getAllCoursesDesc();
+    res.render('admin/courses', {
+      title: 'Manage courses',
+      msg,
+      ok,
+      rows,
+      csrf: ensureCsrf(req, res),
+    });
+  }),
+);
+
+app.get(['/admin/payments', '/admin/payments.php'], requireAdmin, asyncHandler(async (req, res) => {
+  const rows = await getFundRequestsWithEmailDesc();
+  res.render('admin/payments', {
+    title: 'Payment review',
+    msg: '',
+    rows,
+    csrf: ensureCsrf(req, res),
+  });
+}));
+
+app.post(['/admin/payments', '/admin/payments.php'], requireAdmin, asyncHandler(async (req, res) => {
+  if (!checkCsrf(req, res)) return;
+  const id = Number(req.body.id || 0);
+  const action = String(req.body.action || '');
+  let msg = '';
+  try {
+    const status = await reviewFundRequest({ id, action });
+    msg = `Request ${status}.`;
+  } catch (err) {
+    msg = err instanceof Error ? err.message : 'Unable to review request.';
+  }
+  const rows = await getFundRequestsWithEmailDesc();
+  res.render('admin/payments', {
+    title: 'Payment review',
+    msg,
+    rows,
+    csrf: ensureCsrf(req, res),
+  });
+}));
+
+app.get(['/admin/settings', '/admin/settings.php'], requireAdmin, asyncHandler(async (req, res) => {
+  const map = await getSettingsMap(SETTING_KEYS);
+  const fields = SETTING_KEYS.map((key) => ({
+    key,
+    label: formatLabel(key),
+    value: map[key] || '',
+  }));
+  res.render('admin/settings', {
+    title: 'Website settings',
+    msg: '',
+    fields,
+    csrf: ensureCsrf(req, res),
+  });
+}));
+
+app.post(['/admin/settings', '/admin/settings.php'], requireAdmin, asyncHandler(async (req, res) => {
+  if (!checkCsrf(req, res)) return;
+  for (const key of SETTING_KEYS) {
+    await setSetting(key, String(req.body[key] || '').trim());
+  }
+  const map = await getSettingsMap(SETTING_KEYS);
+  const fields = SETTING_KEYS.map((key) => ({
+    key,
+    label: formatLabel(key),
+    value: map[key] || '',
+  }));
+  res.render('admin/settings', {
+    title: 'Website settings',
+    msg: 'Settings saved.',
+    fields,
+    csrf: ensureCsrf(req, res),
+  });
+}));
+
+// Error handler
+app.use((err, req, res, _next) => {
+  console.error('[ALI COURSES HUB]', err?.message || err);
+  res.status(500).type('text/plain').send('Something went wrong. Please try again.');
+});
+
+// 404 fallback
+app.use((req, res) => {
+  res.status(404).type('text/plain').send('Not found');
+});
+
+export default app;
+
+
+===== FILE: db.js =====
+// Dual-mode database layer for ALI COURSES HUB:
+// - Uses PostgreSQL (Vercel Postgres / Neon / Supabase) via parameterized queries when DATABASE_URL or POSTGRES_URL is set.
+// - Falls back cleanly to an in-memory store when no database URL is configured (e.g., AI Studio preview).
+import crypto from 'node:crypto';
+import bcrypt from 'bcryptjs';
+import pg from 'pg';
+
+const { Pool } = pg;
+
+export const DEFAULT_ADMIN_EMAIL = 'jansanwal02@gmail.com';
+
+export const config = {
+  siteName: process.env.SITE_NAME || 'ALI COURSES HUB',
+  currency: process.env.CURRENCY || 'Rs.',
+  siteUrl: process.env.SITE_URL || 'http://localhost:3000',
+};
+
+export function getAdminEmail() {
+  return (process.env.ADMIN_EMAIL || DEFAULT_ADMIN_EMAIL).trim().toLowerCase();
+}
+
+export function isAdminEmail(email) {
+  return String(email || '').trim().toLowerCase() === getAdminEmail();
+}
+
+export function hasEnvAdminPassword() {
+  return Boolean(process.env.ADMIN_PASSWORD && process.env.ADMIN_PASSWORD.length > 0);
+}
+
+const DB_URL = process.env.DATABASE_URL || process.env.POSTGRES_URL || '';
+const usePg = Boolean(DB_URL);
+
+let pool = null;
+if (usePg) {
+  pool = new Pool({
+    connectionString: DB_URL,
+    ssl: DB_URL.includes('localhost') || DB_URL.includes('127.0.0.1')
+      ? false
+      : { rejectUnauthorized: false },
+  });
+}
+
+// In-memory fallback store (used only when DATABASE_URL / POSTGRES_URL is unset)
+let nextAdminId = 1;
+let nextMemberId = 1;
+let nextCourseId = 1;
+let nextFundRequestId = 1;
+let nextPurchaseId = 1;
+let nextOtpId = 1;
+
+const mem = {
+  admins: [],
+  members: [],
+  courses: [],
+  settings: new Map([['logo_path', 'assets/ali-courses-hub-logo.png']]),
+  fund_requests: [],
+  purchases: [],
+  email_otps: [],
+  uploaded_files: new Map(),
+};
+
+let schemaReadyPromise = null;
+export async function ensureDatabaseReady() {
+  if (!usePg) return;
+  if (!schemaReadyPromise) {
+    schemaReadyPromise = pool.query(`
+      CREATE TABLE IF NOT EXISTS admins (
+        id SERIAL PRIMARY KEY,
+        email VARCHAR(190) NOT NULL UNIQUE,
+        password_hash VARCHAR(255) NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      CREATE TABLE IF NOT EXISTS members (
+        id SERIAL PRIMARY KEY,
+        name VARCHAR(160) NOT NULL,
+        email VARCHAR(190) NOT NULL UNIQUE,
+        password_hash VARCHAR(255) NOT NULL,
+        wallet_balance NUMERIC(12, 2) NOT NULL DEFAULT 0.00,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      CREATE TABLE IF NOT EXISTS courses (
+        id SERIAL PRIMARY KEY,
+        title VARCHAR(190) NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        price NUMERIC(12, 2) NOT NULL,
+        thumbnail VARCHAR(255) NOT NULL DEFAULT '',
+        is_trending BOOLEAN NOT NULL DEFAULT FALSE,
+        is_active BOOLEAN NOT NULL DEFAULT TRUE,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      CREATE TABLE IF NOT EXISTS settings (
+        setting_key VARCHAR(100) PRIMARY KEY,
+        setting_value TEXT NOT NULL DEFAULT ''
+      );
+      CREATE TABLE IF NOT EXISTS fund_requests (
+        id SERIAL PRIMARY KEY,
+        member_id INTEGER NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+        amount NUMERIC(12, 2) NOT NULL,
+        method VARCHAR(20) NOT NULL CHECK (method IN ('JazzCash', 'Easypaisa')),
+        sender_name VARCHAR(160) NOT NULL DEFAULT '',
+        transaction_id VARCHAR(190) NOT NULL,
+        proof_path VARCHAR(255) NOT NULL,
+        status VARCHAR(20) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected')),
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        reviewed_at TIMESTAMPTZ NULL
+      );
+      CREATE TABLE IF NOT EXISTS purchases (
+        id SERIAL PRIMARY KEY,
+        member_id INTEGER NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+        course_id INTEGER NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+        amount NUMERIC(12, 2) NOT NULL,
+        status VARCHAR(20) NOT NULL DEFAULT 'approved' CHECK (status IN ('approved', 'refunded')),
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      CREATE TABLE IF NOT EXISTS email_otps (
+        id SERIAL PRIMARY KEY,
+        email VARCHAR(190) NOT NULL,
+        role VARCHAR(10) NOT NULL CHECK (role IN ('member', 'admin')),
+        code_hash CHAR(64) NOT NULL,
+        expires_at TIMESTAMPTZ NOT NULL,
+        attempts INTEGER NOT NULL DEFAULT 0,
+        used BOOLEAN NOT NULL DEFAULT FALSE,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      CREATE TABLE IF NOT EXISTS uploaded_files (
+        filename VARCHAR(120) PRIMARY KEY,
+        bucket VARCHAR(20) NOT NULL CHECK (bucket IN ('courses', 'payments')),
+        mime_type VARCHAR(40) NOT NULL,
+        data BYTEA NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      INSERT INTO settings (setting_key, setting_value)
+      VALUES ('logo_path', 'assets/ali-courses-hub-logo.png')
+      ON CONFLICT (setting_key) DO NOTHING;
+    `).catch((err) => {
+      schemaReadyPromise = null;
+      throw err;
+    });
+  }
+  await schemaReadyPromise;
+}
+
+export function isUsingPostgres() {
+  return usePg;
+}
+
+export function formatMoney(value) {
+  const num = Number(value) || 0;
+  return `${config.currency} ${num.toLocaleString('en-US', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
+}
+
+// Settings
+export async function getSetting(key, fallback = '') {
+  if (usePg) {
+    await ensureDatabaseReady();
+    const { rows } = await pool.query(
+      'SELECT setting_value FROM settings WHERE setting_key = $1',
+      [String(key)],
+    );
+    return rows.length ? rows[0].setting_value : fallback;
+  }
+  return mem.settings.has(key) ? mem.settings.get(key) : fallback;
+}
+
+export async function getSettingsMap(keys) {
+  const result = {};
+  if (usePg) {
+    await ensureDatabaseReady();
+    const { rows } = await pool.query(
+      'SELECT setting_key, setting_value FROM settings WHERE setting_key = ANY($1::text[])',
+      [keys],
+    );
+    const map = new Map(rows.map((r) => [r.setting_key, r.setting_value]));
+    for (const k of keys) result[k] = map.get(k) ?? '';
+    return result;
+  }
+  for (const k of keys) result[k] = mem.settings.get(k) ?? '';
+  return result;
+}
+
+export async function setSetting(key, value) {
+  if (usePg) {
+    await ensureDatabaseReady();
+    await pool.query(
+      `INSERT INTO settings (setting_key, setting_value)
+       VALUES ($1, $2)
+       ON CONFLICT (setting_key) DO UPDATE SET setting_value = EXCLUDED.setting_value`,
+      [String(key), String(value ?? '')],
+    );
+    return;
+  }
+  mem.settings.set(String(key), String(value ?? ''));
+}
+
+// Admins
+export async function hasAnyAdmin() {
+  if (hasEnvAdminPassword()) return true;
+  if (usePg) {
+    await ensureDatabaseReady();
+    const { rows } = await pool.query('SELECT COUNT(*)::int AS cnt FROM admins');
+    return rows[0].cnt > 0;
+  }
+  return mem.admins.length > 0;
+}
+
+export async function findAdminByEmail(email) {
+  const normalized = String(email || '').trim().toLowerCase();
+  if (!isAdminEmail(normalized)) return null;
+  if (usePg) {
+    await ensureDatabaseReady();
+    const { rows } = await pool.query(
+      'SELECT id, email, password_hash FROM admins WHERE email = $1',
+      [normalized],
+    );
+    return rows[0] || null;
+  }
+  return mem.admins.find((a) => a.email === normalized) || null;
+}
+
+export async function verifyAdminCredentials(email, password) {
+  const normalized = String(email || '').trim().toLowerCase();
+  if (!isAdminEmail(normalized)) return null;
+
+  // Configured ADMIN_PASSWORD env var always takes precedence over any claimed hash.
+  if (hasEnvAdminPassword()) {
+    const envBuf = Buffer.from(process.env.ADMIN_PASSWORD, 'utf8');
+    const suppliedBuf = Buffer.from(String(password || ''), 'utf8');
+    if (envBuf.length === suppliedBuf.length && crypto.timingSafeEqual(envBuf, suppliedBuf)) {
+      return { id: 1, email: normalized };
+    }
+    return null;
+  }
+
+  const admin = await findAdminByEmail(normalized);
+  if (!admin) return null;
+  const ok = await bcrypt.compare(String(password || ''), admin.password_hash);
+  return ok ? { id: admin.id, email: admin.email } : null;
+}
+
+// One-time first-run admin setup strictly for getAdminEmail() (jansanwal02@gmail.com).
+export async function claimInitialAdminPassword(email, password) {
+  if (hasEnvAdminPassword()) {
+    throw new Error('Admin password is already managed by environment configuration.');
+  }
+  const normalized = String(email || '').trim().toLowerCase();
+  if (!isAdminEmail(normalized)) {
+    throw new Error(`Only the designated admin email (${getAdminEmail()}) can complete setup.`);
+  }
+  const pw = String(password || '');
+  if (pw.length < 10) {
+    throw new Error('Choose a password of at least 10 characters.');
+  }
+
+  const passwordHash = await bcrypt.hash(pw, 10);
+  if (usePg) {
+    await ensureDatabaseReady();
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('LOCK TABLE admins IN EXCLUSIVE MODE');
+      const countRes = await client.query('SELECT COUNT(*)::int AS cnt FROM admins');
+      if (countRes.rows[0].cnt > 0) {
+        throw new Error('Admin setup has already been completed.');
+      }
+      const inserted = await client.query(
+        'INSERT INTO admins (email, password_hash) VALUES ($1, $2) RETURNING id, email',
+        [normalized, passwordHash],
+      );
+      await client.query('COMMIT');
+      return inserted.rows[0];
+    } catch (err) {
+      await client.query('ROLLBACK');
+      throw err;
+    } finally {
+      client.release();
+    }
+  }
+
+  if (mem.admins.length > 0) {
+    throw new Error('Admin setup has already been completed.');
+  }
+  const admin = {
+    id: nextAdminId++,
+    email: normalized,
+    password_hash: passwordHash,
+    created_at: new Date(),
+  };
+  mem.admins.push(admin);
+  return { id: admin.id, email: admin.email };
+}
+
+// Members
+export async function findMemberByEmail(email) {
+  const normalized = String(email || '').trim().toLowerCase();
+  if (usePg) {
+    await ensureDatabaseReady();
+    const { rows } = await pool.query(
+      'SELECT id, name, email, password_hash, wallet_balance FROM members WHERE email = $1',
+      [normalized],
+    );
+    if (!rows[0]) return null;
+    return { ...rows[0], wallet_balance: Number(rows[0].wallet_balance) };
+  }
+  return mem.members.find((m) => m.email === normalized) || null;
+}
+
+export async function findMemberById(id) {
+  const numId = Number(id);
+  if (usePg) {
+    await ensureDatabaseReady();
+    const { rows } = await pool.query(
+      'SELECT id, name, email, wallet_balance FROM members WHERE id = $1',
+      [numId],
+    );
+    if (!rows[0]) return null;
+    return { ...rows[0], wallet_balance: Number(rows[0].wallet_balance) };
+  }
+  return mem.members.find((m) => m.id === numId) || null;
+}
+
+export async function createMember({ name, email, passwordHash }) {
+  const normalized = String(email || '').trim().toLowerCase();
+  if (usePg) {
+    await ensureDatabaseReady();
+    const { rows } = await pool.query(
+      'INSERT INTO members (name, email, password_hash) VALUES ($1, $2, $3) RETURNING id, name, email, wallet_balance',
+      [String(name).trim(), normalized, passwordHash],
+    );
+    return { ...rows[0], wallet_balance: Number(rows[0].wallet_balance) };
+  }
+  if (mem.members.some((m) => m.email === normalized)) {
+    throw new Error('DUPLICATE_EMAIL');
+  }
+  const member = {
+    id: nextMemberId++,
+    name: String(name).trim(),
+    email: normalized,
+    password_hash: passwordHash,
+    wallet_balance: 0,
+    created_at: new Date(),
+  };
+  mem.members.push(member);
+  return member;
+}
+
+// Courses
+export async function getActiveCourses({ sortTrending = false } = {}) {
+  if (usePg) {
+    await ensureDatabaseReady();
+    const order = sortTrending
+      ? 'ORDER BY is_trending DESC, created_at DESC'
+      : 'ORDER BY id ASC';
+    const { rows } = await pool.query(
+      `SELECT id, title, description, price, thumbnail, is_trending, is_active, created_at
+       FROM courses WHERE is_active = TRUE ${order}`,
+    );
+    return rows.map((r) => ({ ...r, price: Number(r.price), is_active: r.is_active ? 1 : 0, is_trending: r.is_trending ? 1 : 0 }));
+  }
+  const active = mem.courses.filter((c) => c.is_active === 1);
+  if (!sortTrending) return active;
+  return [...active].sort((a, b) => {
+    if (b.is_trending !== a.is_trending) return b.is_trending - a.is_trending;
+    return b.created_at.getTime() - a.created_at.getTime();
+  });
+}
+
+export async function getAllCoursesDesc() {
+  if (usePg) {
+    await ensureDatabaseReady();
+    const { rows } = await pool.query(
+      'SELECT id, title, description, price, thumbnail, is_trending, is_active, created_at FROM courses ORDER BY id DESC',
+    );
+    return rows.map((r) => ({ ...r, price: Number(r.price), is_active: r.is_active ? 1 : 0, is_trending: r.is_trending ? 1 : 0 }));
+  }
+  return [...mem.courses].sort((a, b) => b.id - a.id);
+}
+
+export async function createCourse({ title, description, price, thumbnail, isTrending }) {
+  if (usePg) {
+    await ensureDatabaseReady();
+    const { rows } = await pool.query(
+      `INSERT INTO courses (title, description, price, thumbnail, is_trending, is_active)
+       VALUES ($1, $2, $3, $4, $5, TRUE)
+       RETURNING id, title, description, price, thumbnail, is_trending, is_active, created_at`,
+      [String(title).trim(), String(description || '').trim(), Number(price), thumbnail || '', Boolean(isTrending)],
+    );
+    return rows[0];
+  }
+  const course = {
+    id: nextCourseId++,
+    title: String(title).trim(),
+    description: String(description || '').trim(),
+    price: Number(price),
+    thumbnail: thumbnail || '',
+    is_trending: isTrending ? 1 : 0,
+    is_active: 1,
+    created_at: new Date(),
+  };
+  mem.courses.push(course);
+  return course;
+}
+
+export async function hideCourseById(id) {
+  const numId = Number(id);
+  if (usePg) {
+    await ensureDatabaseReady();
+    await pool.query('UPDATE courses SET is_active = FALSE WHERE id = $1', [numId]);
+    return true;
+  }
+  const course = mem.courses.find((c) => c.id === numId);
+  if (course) {
+    course.is_active = 0;
+    return true;
+  }
+  return false;
+}
+
+// Fund requests
+export async function createFundRequest({ memberId, amount, method, senderName, transactionId, proofPath }) {
+  if (usePg) {
+    await ensureDatabaseReady();
+    const { rows } = await pool.query(
+      `INSERT INTO fund_requests (member_id, amount, method, sender_name, transaction_id, proof_path, status)
+       VALUES ($1, $2, $3, $4, $5, $6, 'pending')
+       RETURNING id`,
+      [Number(memberId), Number(amount), method, String(senderName || '').trim(), String(transactionId || '').trim(), proofPath],
+    );
+    return rows[0];
+  }
+  const req = {
+    id: nextFundRequestId++,
+    member_id: Number(memberId),
+    amount: Number(amount),
+    method,
+    sender_name: String(senderName || '').trim(),
+    transaction_id: String(transactionId || '').trim(),
+    proof_path: proofPath,
+    status: 'pending',
+    created_at: new Date(),
+    reviewed_at: null,
+  };
+  mem.fund_requests.push(req);
+  return req;
+}
+
+export async function getFundRequestsWithEmailDesc() {
+  if (usePg) {
+    await ensureDatabaseReady();
+    const { rows } = await pool.query(
+      `SELECT f.id, f.member_id, f.amount, f.method, f.sender_name, f.transaction_id, f.proof_path, f.status, m.email
+       FROM fund_requests f
+       JOIN members m ON m.id = f.member_id
+       ORDER BY f.id DESC`,
+    );
+    return rows.map((r) => ({ ...r, amount: Number(r.amount) }));
+  }
+  return [...mem.fund_requests]
+    .sort((a, b) => b.id - a.id)
+    .map((req) => {
+      const member = mem.members.find((m) => m.id === req.member_id);
+      return { ...req, email: member ? member.email : '' };
+    });
+}
+
+export async function reviewFundRequest({ id, action }) {
+  const numId = Number(id);
+  const newStatus = action === 'approve' ? 'approved' : 'rejected';
+
+  if (usePg) {
+    await ensureDatabaseReady();
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const reqRes = await client.query(
+        'SELECT * FROM fund_requests WHERE id = $1 FOR UPDATE',
+        [numId],
+      );
+      const reqRow = reqRes.rows[0];
+      if (!reqRow || reqRow.status !== 'pending') {
+        throw new Error('Request is no longer pending.');
+      }
+      if (newStatus === 'approved') {
+        await client.query(
+          'UPDATE members SET wallet_balance = wallet_balance + $1 WHERE id = $2',
+          [Number(reqRow.amount), reqRow.member_id],
+        );
+      }
+      await client.query(
+        'UPDATE fund_requests SET status = $1, reviewed_at = NOW() WHERE id = $2',
+        [newStatus, numId],
+      );
+      await client.query('COMMIT');
+      return newStatus;
+    } catch (err) {
+      await client.query('ROLLBACK');
+      throw err;
+    } finally {
+      client.release();
+    }
+  }
+
+  const reqRow = mem.fund_requests.find((r) => r.id === numId);
+  if (!reqRow || reqRow.status !== 'pending') {
+    throw new Error('Request is no longer pending.');
+  }
+  if (newStatus === 'approved') {
+    const member = mem.members.find((m) => m.id === reqRow.member_id);
+    if (!member) throw new Error('Member not found.');
+    member.wallet_balance = Number((member.wallet_balance + reqRow.amount).toFixed(2));
+  }
+  reqRow.status = newStatus;
+  reqRow.reviewed_at = new Date();
+  return newStatus;
+}
+
+// Purchases
+export async function getMemberOwnedCourses(memberId) {
+  const numId = Number(memberId);
+  if (usePg) {
+    await ensureDatabaseReady();
+    const { rows } = await pool.query(
+      `SELECT c.title, c.description
+       FROM purchases p
+       JOIN courses c ON c.id = p.course_id
+       WHERE p.member_id = $1 AND p.status = 'approved'
+       ORDER BY p.id DESC`,
+      [numId],
+    );
+    return rows;
+  }
+  return mem.purchases
+    .filter((p) => p.member_id === numId && p.status === 'approved')
+    .map((p) => mem.courses.find((c) => c.id === p.course_id))
+    .filter(Boolean)
+    .map((c) => ({ title: c.title, description: c.description }));
+}
+
+export async function purchaseCourse({ memberId, courseId }) {
+  const numMemberId = Number(memberId);
+  const numCourseId = Number(courseId);
+
+  if (usePg) {
+    await ensureDatabaseReady();
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const mRes = await client.query(
+        'SELECT id, wallet_balance FROM members WHERE id = $1 FOR UPDATE',
+        [numMemberId],
+      );
+      const cRes = await client.query(
+        'SELECT id, price FROM courses WHERE id = $1 AND is_active = TRUE',
+        [numCourseId],
+      );
+      const member = mRes.rows[0];
+      const course = cRes.rows[0];
+      if (!member || !course || Number(member.wallet_balance) < Number(course.price)) {
+        throw new Error('Insufficient wallet balance or course unavailable.');
+      }
+      await client.query(
+        'UPDATE members SET wallet_balance = wallet_balance - $1 WHERE id = $2',
+        [Number(course.price), numMemberId],
+      );
+      await client.query(
+        "INSERT INTO purchases (member_id, course_id, amount, status) VALUES ($1, $2, $3, 'approved')",
+        [numMemberId, numCourseId, Number(course.price)],
+      );
+      await client.query('COMMIT');
+      return true;
+    } catch (err) {
+      await client.query('ROLLBACK');
+      throw err;
+    } finally {
+      client.release();
+    }
+  }
+
+  const member = mem.members.find((m) => m.id === numMemberId);
+  const course = mem.courses.find((c) => c.id === numCourseId && c.is_active === 1);
+  if (!member || !course || Number(member.wallet_balance) < Number(course.price)) {
+    throw new Error('Insufficient wallet balance or course unavailable.');
+  }
+  member.wallet_balance = Number((member.wallet_balance - course.price).toFixed(2));
+  mem.purchases.push({
+    id: nextPurchaseId++,
+    member_id: member.id,
+    course_id: course.id,
+    amount: course.price,
+    status: 'approved',
+    created_at: new Date(),
+  });
+  return true;
+}
+
+// Email OTP storage (stores HMAC-SHA256 hash only)
+export async function createOtpRecord({ email, role, codeHash, ttlMinutes = 10 }) {
+  const normalized = String(email || '').trim().toLowerCase();
+  const expiresAt = new Date(Date.now() + ttlMinutes * 60 * 1000);
+
+  if (usePg) {
+    await ensureDatabaseReady();
+    await pool.query(
+      'UPDATE email_otps SET used = TRUE WHERE email = $1 AND role = $2 AND used = FALSE',
+      [normalized, role],
+    );
+    await pool.query(
+      'INSERT INTO email_otps (email, role, code_hash, expires_at) VALUES ($1, $2, $3, $4)',
+      [normalized, role, codeHash, expiresAt.toISOString()],
+    );
+    return;
+  }
+
+  for (const row of mem.email_otps) {
+    if (row.email === normalized && row.role === role && !row.used) {
+      row.used = true;
+    }
+  }
+  mem.email_otps.push({
+    id: nextOtpId++,
+    email: normalized,
+    role,
+    code_hash: codeHash,
+    expires_at: expiresAt,
+    attempts: 0,
+    used: false,
+    created_at: new Date(),
+  });
+}
+
+export async function verifyOtpRecord({ email, role, codeHash }) {
+  const normalized = String(email || '').trim().toLowerCase();
+  const suppliedBuf = Buffer.from(String(codeHash), 'utf8');
+
+  if (usePg) {
+    await ensureDatabaseReady();
+    const { rows } = await pool.query(
+      `SELECT id, code_hash, expires_at, attempts
+       FROM email_otps
+       WHERE email = $1 AND role = $2 AND used = FALSE
+       ORDER BY id DESC
+       LIMIT 1`,
+      [normalized, role],
+    );
+    const row = rows[0];
+    if (!row) return { ok: false, error: 'No active code found. Please sign in again.' };
+    if (new Date(row.expires_at).getTime() < Date.now()) {
+      await pool.query('UPDATE email_otps SET used = TRUE WHERE id = $1', [row.id]);
+      return { ok: false, error: 'Verification code expired. Request a new code.' };
+    }
+    if (row.attempts >= 5) {
+      await pool.query('UPDATE email_otps SET used = TRUE WHERE id = $1', [row.id]);
+      return { ok: false, error: 'Too many invalid attempts. Request a new code.' };
+    }
+    const storedBuf = Buffer.from(String(row.code_hash).trim(), 'utf8');
+    if (storedBuf.length !== suppliedBuf.length || !crypto.timingSafeEqual(storedBuf, suppliedBuf)) {
+      await pool.query('UPDATE email_otps SET attempts = attempts + 1 WHERE id = $1', [row.id]);
+      return { ok: false, error: 'Invalid verification code.' };
+    }
+    await pool.query('UPDATE email_otps SET used = TRUE WHERE id = $1', [row.id]);
+    return { ok: true };
+  }
+
+  const row = [...mem.email_otps]
+    .reverse()
+    .find((r) => r.email === normalized && r.role === role && !r.used);
+  if (!row) return { ok: false, error: 'No active code found. Please sign in again.' };
+  if (row.expires_at.getTime() < Date.now()) {
+    row.used = true;
+    return { ok: false, error: 'Verification code expired. Request a new code.' };
+  }
+  if (row.attempts >= 5) {
+    row.used = true;
+    return { ok: false, error: 'Too many invalid attempts. Request a new code.' };
+  }
+  const storedBuf = Buffer.from(String(row.code_hash), 'utf8');
+  if (storedBuf.length !== suppliedBuf.length || !crypto.timingSafeEqual(storedBuf, suppliedBuf)) {
+    row.attempts += 1;
+    return { ok: false, error: 'Invalid verification code.' };
+  }
+  row.used = true;
+  return { ok: true };
+}
+
+// Uploaded file storage (serverless-safe on Vercel via Postgres BYTEA, or memory fallback)
+export async function saveUploadedFile({ filename, bucket, mimeType, buffer }) {
+  if (usePg) {
+    await ensureDatabaseReady();
+    await pool.query(
+      `INSERT INTO uploaded_files (filename, bucket, mime_type, data)
+       VALUES ($1, $2, $3, $4)`,
+      [filename, bucket, mimeType, buffer],
+    );
+    return;
+  }
+  mem.uploaded_files.set(`${bucket}/${filename}`, { mimeType, buffer });
+}
+
+export async function getUploadedFile({ filename, bucket }) {
+  if (usePg) {
+    await ensureDatabaseReady();
+    const { rows } = await pool.query(
+      'SELECT mime_type, data FROM uploaded_files WHERE filename = $1 AND bucket = $2',
+      [filename, bucket],
+    );
+    if (!rows[0]) return null;
+    return { mimeType: rows[0].mime_type, buffer: rows[0].data };
+  }
+  return mem.uploaded_files.get(`${bucket}/${filename}`) || null;
+}
+
+// Admin stats
+export async function getAdminStats() {
+  if (usePg) {
+    await ensureDatabaseReady();
+    const [mRes, cRes, fRes] = await Promise.all([
+      pool.query('SELECT COUNT(*)::int AS cnt FROM members'),
+      pool.query('SELECT COUNT(*)::int AS cnt FROM courses'),
+      pool.query("SELECT COUNT(*)::int AS cnt FROM fund_requests WHERE status = 'pending'"),
+    ]);
+    return {
+      memberCount: mRes.rows[0].cnt,
+      courseCount: cRes.rows[0].cnt,
+      pendingFundCount: fRes.rows[0].cnt,
+    };
+  }
+  return {
+    memberCount: mem.members.length,
+    courseCount: mem.courses.length,
+    pendingFundCount: mem.fund_requests.filter((r) => r.status === 'pending').length,
+  };
+}
+
+
+===== FILE: session.js =====
+import crypto from 'node:crypto';
+
+const COOKIE_NAME = 'ach_session';
+const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const EPHEMERAL_SECRET = crypto.randomBytes(32).toString('hex');
+
+function getSecret() {
+  return process.env.SESSION_SECRET || EPHEMERAL_SECRET;
+}
+
+function sign(payloadB64) {
+  return crypto
+    .createHmac('sha256', getSecret())
+    .update(payloadB64)
+    .digest('base64url');
+}
+
+function parseCookies(header) {
+  const result = {};
+  if (!header) return result;
+  for (const part of String(header).split(';')) {
+    const idx = part.indexOf('=');
+    if (idx === -1) continue;
+    const key = part.slice(0, idx).trim();
+    const val = part.slice(idx + 1).trim();
+    if (key) result[key] = decodeURIComponent(val);
+  }
+  return result;
+}
+
+function readSessionToken(token) {
+  if (!token || typeof token !== 'string') return null;
+  const dot = token.indexOf('.');
+  if (dot <= 0) return null;
+  const payloadB64 = token.slice(0, dot);
+  const sig = token.slice(dot + 1);
+  const expected = sign(payloadB64);
+  const a = Buffer.from(sig, 'utf8');
+  const b = Buffer.from(expected, 'utf8');
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+  try {
+    const data = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8'));
+    if (!data || typeof data !== 'object') return null;
+    if (typeof data.exp !== 'number' || Date.now() > data.exp) return null;
+    return data;
+  } catch {
+    return null;
+  }
+}
+
+export function isSecureRequest(req) {
+  return Boolean(
+    req.secure ||
+    req.get('x-forwarded-proto') === 'https' ||
+    process.env.VERCEL === '1' ||
+    process.env.NODE_ENV === 'production',
+  );
+}
+
+export function attachSession(req, res, next) {
+  const cookies = parseCookies(req.headers.cookie);
+  const parsed = readSessionToken(cookies[COOKIE_NAME]);
+  req.sessionData = parsed || { exp: Date.now() + SESSION_TTL_MS };
+  req.sessionDirty = false;
+
+  req.saveSession = (data) => {
+    const payload = {
+      ...data,
+      exp: Date.now() + SESSION_TTL_MS,
+    };
+    const payloadB64 = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+    const token = `${payloadB64}.${sign(payloadB64)}`;
+    req.sessionData = payload;
+
+    const secure = isSecureRequest(req);
+    const parts = [
+      `${COOKIE_NAME}=${encodeURIComponent(token)}`,
+      'Path=/',
+      'HttpOnly',
+      `Max-Age=${Math.floor(SESSION_TTL_MS / 1000)}`,
+    ];
+    if (secure) {
+      parts.push('Secure', 'SameSite=None', 'Partitioned');
+    } else {
+      parts.push('SameSite=Lax');
+    }
+    res.setHeader('Set-Cookie', parts.join('; '));
+  };
+
+  req.clearSession = () => {
+    req.sessionData = {};
+    const secure = isSecureRequest(req);
+    const parts = [
+      `${COOKIE_NAME}=`,
+      'Path=/',
+      'HttpOnly',
+      'Max-Age=0',
+    ];
+    if (secure) {
+      parts.push('Secure', 'SameSite=None', 'Partitioned');
+    } else {
+      parts.push('SameSite=Lax');
+    }
+    res.setHeader('Set-Cookie', parts.join('; '));
+  };
+
+  next();
+}
+
+export function ensureCsrf(req, res) {
+  if (!req.sessionData.csrf) {
+    req.saveSession({
+      ...req.sessionData,
+      csrf: crypto.randomBytes(32).toString('hex'),
+    });
+  }
+  return req.sessionData.csrf;
+}
+
+export function verifyOrigin(req) {
+  const origin = req.get('origin');
+  if (!origin) return true;
+  const host = (req.get('x-forwarded-host') || req.get('host') || '').split(',')[0].trim();
+  if (!host) return false;
+  try {
+    const parsed = new URL(origin);
+    return parsed.host === host;
+  } catch {
+    return false;
+  }
+}
+
+export function verifyCsrf(req) {
+  if (!verifyOrigin(req)) return false;
+  const sessionToken = req.sessionData?.csrf || '';
+  const bodyToken = String(req.body?.csrf || '');
+  if (!sessionToken || !bodyToken) return false;
+  const a = Buffer.from(sessionToken, 'utf8');
+  const b = Buffer.from(bodyToken, 'utf8');
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+
+export function hashOtp(email, role, code) {
+  const secret = getSecret();
+  return crypto
+    .createHmac('sha256', secret)
+    .update(`${String(email).trim().toLowerCase()}:${role}:${String(code).trim()}`)
+    .digest('hex');
+}
+
+export function generateOtpCode() {
+  return String(crypto.randomInt(100000, 1000000));
+}
+
+
+===== FILE: mailer.js =====
+// Email OTP delivery via Resend REST API (works natively in Vercel serverless with fetch).
+// Configure RESEND_API_KEY and FROM_EMAIL in Vercel Environment Variables.
+
+export function isEmailConfigured() {
+  return Boolean(process.env.RESEND_API_KEY && process.env.FROM_EMAIL);
+}
+
+export async function sendOtpEmail({ to, code, role }) {
+  const apiKey = process.env.RESEND_API_KEY || '';
+  const from = process.env.FROM_EMAIL || '';
+
+  if (!apiKey || !from) {
+    // Allow local/preview testing when Resend is not configured yet, never in Vercel production.
+    if (process.env.VERCEL === '1' || process.env.NODE_ENV === 'production') {
+      throw new Error('Email service is not configured. Set RESEND_API_KEY and FROM_EMAIL.');
+    }
+    return { sent: false, previewCode: code };
+  }
+
+  const label = role === 'admin' ? 'Admin' : 'Member';
+  const subject = `ALI COURSES HUB — Your ${label} Verification Code`;
+  const text = [
+    `Your ${label.toLowerCase()} login verification code for ALI COURSES HUB is:`,
+    '',
+    code,
+    '',
+    'This code expires in 10 minutes. If you did not try to sign in, you can ignore this email.',
+  ].join('\n');
+
+  const response = await fetch('https://api.resend.com/emails', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      from,
+      to: [to],
+      subject,
+      text,
+    }),
+  });
+
+  if (!response.ok) {
+    const detail = await response.text().catch(() => '');
+    throw new Error(`Unable to send OTP email (${response.status}). ${detail.slice(0, 120)}`);
+  }
+
+  return { sent: true };
+}
+
+
+===== FILE: public/assets/style.css =====
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Poppins:wght@600;700;800&display=swap');
+:root{--navy:#0B1630;--gold:#C99A2E;--bg:#080f20;--panel:#131f3b;--line:#293754;--txt:#f7f8fc;--muted:#aab3c5}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--txt);font-family:'DM Sans',sans-serif}a{color:inherit}.top{height:74px;padding:10px clamp(14px,4vw,60px);display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);background:var(--navy);position:sticky;top:0;z-index:10}.brand{display:flex;gap:10px;align-items:center;text-decoration:none}.brand img{width:205px;max-height:52px;object-fit:contain}.brandmark{width:43px;height:43px;border:2px solid var(--gold);border-radius:11px;display:grid;place-items:center;font:800 27px Poppins;color:white}.brandname{font:800 15px Poppins}.brandname small{display:block;color:var(--gold);letter-spacing:3px;font-size:10px}nav{display:flex;gap:15px;align-items:center}nav a{text-decoration:none;color:#d9deea;font-size:13px;font-weight:700}.wrap{max-width:1120px;margin:auto;padding:26px 18px}.hero{padding:42px 0 22px}.eyebrow{display:inline-block;color:var(--gold);border:1px solid #735b29;border-radius:30px;padding:8px 13px;font-size:11px;font-weight:800;letter-spacing:1px}.hero h1{font:800 clamp(34px,7vw,62px)/1.08 Poppins;margin:19px 0 12px}.gold{color:var(--gold)}.hero p{color:var(--muted);max-width:620px;line-height:1.7}.btn{display:inline-block;background:var(--gold);color:#111827;padding:11px 17px;border-radius:10px;text-decoration:none;font-weight:800;border:0;cursor:pointer}.btn.alt{background:transparent;color:#fff;border:1px solid var(--line)}.btn.danger{background:#a83c48;color:white}.panel,.course,.formbox{background:var(--panel);border:1px solid var(--line);border-radius:15px}.panel{padding:17px}.dashboard{display:grid;grid-template-columns:1.3fr .7fr;gap:13px;margin:18px 0}.stats{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}.stat{background:#0e1930;border-radius:10px;padding:10px}.stat b{display:block;color:var(--gold);font-size:17px}.sectionhead{display:flex;justify-content:space-between;align-items:center;margin:25px 0 13px}.sectionhead h2{font:700 23px Poppins;margin:0}.ticker{display:flex;gap:13px;overflow:hidden;white-space:nowrap;margin:18px 0}.ticker span{background:#192743;border:1px solid var(--line);padding:10px 15px;border-radius:30px;animation:move 18s linear infinite}@keyframes move{to{transform:translateX(-35px)}}.search,input,textarea,select{width:100%;padding:12px;border:1px solid var(--line);border-radius:9px;background:#0c172d;color:white;font:inherit}.search{margin:8px 0 17px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(225px,1fr));gap:15px}.course{overflow:hidden}.thumb{aspect-ratio:16/9;background:linear-gradient(135deg,#18294b,#594b78,#c99a2e);display:grid;place-items:center;overflow:hidden}.thumb img{width:100%;height:100%;object-fit:cover}.coursebody{padding:14px}.coursebody h3{font:700 17px Poppins;margin:0 0 8px}.muted{color:var(--muted);font-size:13px;line-height:1.55}.price{color:var(--gold);font-weight:800;margin:10px 0}.formbox{max-width:620px;margin:25px auto;padding:22px}.formbox label{display:block;margin:12px 0 6px;font-size:13px;color:#dce2ee}.notice{padding:12px;background:#332b18;border:1px solid #735b29;border-radius:10px;color:#f5d992;font-size:13px;margin:12px 0}.success{background:#123527;border-color:#246847;color:#b9f1d0}.adminnav{display:flex;gap:9px;flex-wrap:wrap;margin:15px 0}.adminnav a{padding:10px 13px;background:#192743;border-radius:9px;text-decoration:none;font-size:13px}.tablewrap{overflow:auto}.table{width:100%;border-collapse:collapse;min-width:560px}.table th,.table td{text-align:left;padding:11px;border-bottom:1px solid var(--line);font-size:13px}.table th{color:var(--gold)}footer{margin-top:55px;padding:28px 18px;border-top:1px solid var(--line);text-align:center;color:var(--muted);position:relative}.footerlogo{font:800 17px Poppins;color:var(--gold);letter-spacing:1px;animation:glow 2.5s ease-in-out infinite alternate}@keyframes glow{to{text-shadow:0 0 15px #c99a2e99}}.wa{position:absolute;left:16px;top:23px;background:#159b61;color:white;border-radius:50%;width:43px;height:43px;display:grid;place-items:center;text-decoration:none;font-weight:900;font-size:20px}.rowbtn{display:flex;gap:8px;flex-wrap:wrap}.inline{display:inline}.small{font-size:12px;color:var(--muted)}@media(max-width:620px){.top{height:64px}.brand img{width:150px}.brandname{font-size:12px}nav{gap:9px}nav a{font-size:11px}.wrap{padding:20px 13px}.hero{padding-top:27px}.dashboard{grid-template-columns:1.25fr .75fr}.panel{padding:12px}.stat{padding:8px}.stat b{font-size:15px}.formbox{padding:16px}.wa{left:10px}}
+
+
+===== FILE: views/partials/header.ejs =====
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#0B1630">
+  <title><%= title %></title>
+  <meta name="description" content="Premium Online Courses Platform">
+  <meta property="og:title" content="<%= title %>">
+  <meta property="og:description" content="Premium Online Courses Platform">
+  <link rel="stylesheet" href="/assets/style.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="/">
+    <% if (logoSrc) { %>
+      <img src="<%= logoSrc %>" alt="ALI COURSES HUB">
+    <% } else { %>
+      <span class="brandmark">A</span>
+      <span class="brandname">ALI COURSES<small>H U B ━━━━━</small></span>
+    <% } %>
+  </a>
+  <nav>
+    <a href="/">Home</a>
+    <a href="/#courses">Courses</a>
+    <a href="/member/login">Member</a>
+  </nav>
+</header>
+
+
+===== FILE: views/partials/footer.ejs =====
+<footer>
+  <a class="wa" href="<%= safeUrl(whatsappChannel) || '#' %>" target="_blank" rel="noopener" aria-label="WhatsApp Channel">W</a>
+  <div class="footerlogo">ALI COURSES HUB</div>
+  <small>Learn more. Build your future.</small>
+</footer>
+</body>
+</html>
+
+
+===== FILE: views/index.ejs =====
+<%- include('partials/header') %>
+<main class="wrap">
+  <section class="hero">
+    <span class="eyebrow">✦ YOUR DIGITAL GROWTH SPACE</span>
+    <h1>Learn more.<br><span class="gold">Build your future.</span></h1>
+    <p>Explore practical courses, useful digital skills and learning resources in one carefully curated place. Start learning at your own pace.</p>
+    <a class="btn" href="#courses">Explore courses ↗</a>
+    <a class="btn alt" href="/member/login">Member access</a>
+  </section>
+  <div class="dashboard">
+    <div class="panel">
+      <b>Welcome to your learning space</b>
+      <p class="muted">Sign in to view your purchased courses and learning access.</p>
+      <div class="stats">
+        <div class="stat"><b>VIP</b><small>Member zone</small></div>
+        <div class="stat"><b>Paid</b><small>Courses only</small></div>
+      </div>
+    </div>
+    <div class="panel">
+      <b>MEMBER FUND</b>
+      <h2 class="gold"><%= money(0) %></h2>
+      <small class="muted">Sign in to view wallet</small>
+      <p><a class="btn" href="/member/login">Add Fund</a></p>
+    </div>
+  </div>
+  <div class="sectionhead"><h2>Trending Courses</h2></div>
+  <div class="ticker">
+    <% courses.slice(0, 8).forEach((c) => { %>
+      <span>✦ <%= c.title %></span>
+    <% }) %>
+  </div>
+  <section id="courses">
+    <div class="sectionhead"><h2>All Courses</h2></div>
+    <input class="search" id="q" placeholder="⌕ Search courses..." oninput="filterCourses()">
+    <div class="grid" id="courseGrid">
+      <% courses.forEach((c) => { %>
+        <article class="course">
+          <div class="thumb">
+            <% if (c.thumbnail) { %>
+              <img src="<%= safeAssetUrl(c.thumbnail) %>" alt="<%= c.title %>">
+            <% } else { %>
+              ALI COURSES HUB
+            <% } %>
+          </div>
+          <div class="coursebody">
+            <h3><%= c.title %></h3>
+            <p class="muted"><%= c.description %></p>
+            <div class="price"><%= money(c.price) %></div>
+            <a class="btn" href="/member/login">Buy course</a>
+          </div>
+        </article>
+      <% }) %>
+    </div>
+    <% if (!courses.length) { %>
+      <p class="muted">Courses will appear here soon.</p>
+    <% } %>
+  </section>
+</main>
+<script>
+  function filterCourses() {
+    var q = document.getElementById('q').value.toLowerCase();
+    document.querySelectorAll('#courseGrid .course').forEach(function (x) {
+      x.style.display = x.innerText.toLowerCase().includes(q) ? '' : 'none';
+    });
+  }
+</script>
+<%- include('partials/footer') %>
+
+
+===== FILE: views/member/login.ejs =====
+<%- include('../partials/header') %>
+<main class="wrap">
+  <form class="formbox" method="post" action="/member/login">
+    <h2>Member login</h2>
+    <p class="small">Sign in with your email and password, then verify the 6-digit code sent to your email.</p>
+    <% if (err) { %>
+      <div class="notice"><%= err %></div>
+    <% } %>
+    <input type="hidden" name="csrf" value="<%= csrf %>">
+    <label>Email</label>
+    <input name="email" type="email" required>
+    <label>Password</label>
+    <input name="password" type="password" required>
+    <p><button class="btn">Continue with Email OTP</button></p>
+    <div class="rowbtn">
+      <a href="/member/register">Create account</a>
+      <a href="/admin/login">Admin login</a>
+    </div>
+  </form>
+</main>
+<%- include('../partials/footer') %>
+
+
+===== FILE: views/member/register.ejs =====
+<%- include('../partials/header') %>
+<main class="wrap">
+  <form class="formbox" method="post" action="/member/register">
+    <h2>Create account</h2>
+    <% if (err) { %>
+      <div class="notice"><%= err %></div>
+    <% } %>
+    <input type="hidden" name="csrf" value="<%= csrf %>">
+    <label>Name</label>
+    <input name="name" required>
+    <label>Email</label>
+    <input type="email" name="email" required>
+    <label>Password (10+ characters)</label>
+    <input type="password" name="password" minlength="10" required>
+    <p><button class="btn">Register</button></p>
+    <a href="/member/login">Already registered? Login</a>
+  </form>
+</main>
+<%- include('../partials/footer') %>
+
+
+===== FILE: views/member/verify-otp.ejs =====
+<%- include('../partials/header') %>
+<main class="wrap">
+  <div class="formbox">
+    <h2>Verify Email Code</h2>
+    <p class="muted">Enter the 6-digit verification code sent to <b><%= email %></b>.</p>
+    <% if (previewCode) { %>
+      <div class="notice">Preview mode (no email provider configured): your verification code is <b><%= previewCode %></b>. Set RESEND_API_KEY and FROM_EMAIL in Vercel for real email delivery.</div>
+    <% } %>
+    <% if (msg) { %>
+      <div class="notice success"><%= msg %></div>
+    <% } %>
+    <% if (err) { %>
+      <div class="notice"><%= err %></div>
+    <% } %>
+    <form method="post" action="/member/verify-otp">
+      <input type="hidden" name="csrf" value="<%= csrf %>">
+      <label>6-digit verification code</label>
+      <input name="otp" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" placeholder="123456" required>
+      <p><button class="btn">Verify &amp; Login</button></p>
+    </form>
+    <form method="post" action="/member/verify-otp" class="inline">
+      <input type="hidden" name="csrf" value="<%= csrf %>">
+      <input type="hidden" name="action" value="resend">
+      <button class="btn alt">Resend code</button>
+    </form>
+    <p class="small"><a href="/member/login">Back to login</a></p>
+  </div>
+</main>
+<%- include('../partials/footer') %>
+
+
+===== FILE: views/member/dashboard.ejs =====
+<%- include('../partials/header') %>
+<main class="wrap">
+  <h1>Welcome, <%= member.name %></h1>
+  <div class="dashboard">
+    <div class="panel">
+      <b>My learning</b>
+      <% owned.forEach((c) => { %>
+        <p><%= c.title %></p>
+      <% }) %>
+      <% if (!owned.length) { %>
+        <p class="muted">Your purchased courses will appear here.</p>
+      <% } %>
+    </div>
+    <div class="panel">
+      <b>MEMBER FUND</b>
+      <h2 class="gold"><%= money(member.wallet_balance) %></h2>
+      <a class="btn" href="/member/fund">+ Add Fund</a>
+    </div>
+  </div>
+  <h2>Available courses</h2>
+  <% courses.forEach((c) => { %>
+    <div class="panel" style="margin:9px 0">
+      <b><%= c.title %></b> — <%= money(c.price) %>
+      <form class="inline" method="post" action="/member/buy">
+        <input type="hidden" name="csrf" value="<%= csrf %>">
+        <input type="hidden" name="course_id" value="<%= c.id %>">
+        <button class="btn">Buy with wallet</button>
+      </form>
+    </div>
+  <% }) %>
+  <p><a href="/member/logout">Logout</a></p>
+</main>
+<%- include('../partials/footer') %>
+
+
+===== FILE: views/member/fund.ejs =====
+<%- include('../partials/header') %>
+<main class="wrap">
+  <div class="formbox">
+    <h2>Add Fund</h2>
+    <div class="notice">Send payment only to the account details displayed below. Upload proof and transaction/Till ID. Do not upload edited or false proof.</div>
+    <p><b>JazzCash:</b> <%= jazzcashTitle || 'Not configured' %> — <%= jazzcashNumber || 'Not configured' %></p>
+    <p><b>Easypaisa:</b> <%= easypaisaTitle || 'Not configured' %> — <%= easypaisaNumber || 'Not configured' %></p>
+    <% if (msg) { %>
+      <div class="notice <%= ok ? 'success' : '' %>"><%= msg %></div>
+    <% } %>
+    <form method="post" action="/member/fund" enctype="multipart/form-data">
+      <input type="hidden" name="csrf" value="<%= csrf %>">
+      <label>Amount</label>
+      <input type="number" name="amount" min="1" max="1000000" required>
+      <label>Payment method</label>
+      <select name="method">
+        <option>JazzCash</option>
+        <option>Easypaisa</option>
+      </select>
+      <label>Sender name</label>
+      <input name="sender" required>
+      <label>Till ID / Transaction ID</label>
+      <input name="transaction_id" required>
+      <label>Payment screenshot</label>
+      <input type="file" name="proof" accept="image/jpeg,image/png,image/webp" required>
+      <p><button class="btn">Submit for review</button></p>
+    </form>
+  </div>
+</main>
+<%- include('../partials/footer') %>
+
+
+===== FILE: views/member/buy.ejs =====
+<%- include('../partials/header') %>
+<main class="wrap">
+  <div class="formbox">
+    <div class="notice <%= ok ? 'success' : '' %>"><%= msg %></div>
+    <a class="btn" href="/member/dashboard">Back to dashboard</a>
+  </div>
+</main>
+<%- include('../partials/footer') %>
+
+
+===== FILE: views/admin/login.ejs =====
+<%- include('../partials/header') %>
+<main class="wrap">
+  <div class="formbox">
+    <h2><%= needsSetup ? 'Admin Setup' : 'Admin Login' %></h2>
+    <p class="small">Designated admin email: <b><%= adminEmail %></b></p>
+    <% if (msg) { %>
+      <div class="notice success"><%= msg %></div>
+    <% } %>
+    <% if (err) { %>
+      <div class="notice"><%= err %></div>
+    <% } %>
+    <% if (needsSetup) { %>
+      <div class="notice">First-run setup: create a strong admin password for <b><%= adminEmail %></b>. After saving, this form locks automatically and login will require email + password + 6-digit Email OTP.</div>
+      <form method="post" action="/admin/login">
+        <input type="hidden" name="csrf" value="<%= csrf %>">
+        <input type="hidden" name="action" value="setup">
+        <label>Admin Email</label>
+        <input name="email" type="email" value="<%= adminEmail %>" readonly required>
+        <label>Create Admin Password (10+ characters)</label>
+        <input name="password" type="password" minlength="10" required>
+        <p><button class="btn">Save Admin Password</button></p>
+      </form>
+    <% } else { %>
+      <p class="small">Sign in with your admin password, then verify the 6-digit code sent to <b><%= adminEmail %></b>.</p>
+      <form method="post" action="/admin/login">
+        <input type="hidden" name="csrf" value="<%= csrf %>">
+        <label>Admin Email</label>
+        <input name="email" type="email" value="<%= adminEmail %>" required>
+        <label>Password</label>
+        <input name="password" type="password" required>
+        <p><button class="btn">Continue with Email OTP</button></p>
+      </form>
+    <% } %>
+  </div>
+</main>
+<%- include('../partials/footer') %>
+
+
+===== FILE: views/admin/verify-otp.ejs =====
+<%- include('../partials/header') %>
+<main class="wrap">
+  <div class="formbox">
+    <h2>Admin Verification Code</h2>
+    <p class="muted">Enter the 6-digit verification code sent to <b><%= email %></b>.</p>
+    <% if (previewCode) { %>
+      <div class="notice">Preview mode (no email provider configured): your verification code is <b><%= previewCode %></b>. Set RESEND_API_KEY and FROM_EMAIL in Vercel for real email delivery.</div>
+    <% } %>
+    <% if (msg) { %>
+      <div class="notice success"><%= msg %></div>
+    <% } %>
+    <% if (err) { %>
+      <div class="notice"><%= err %></div>
+    <% } %>
+    <form method="post" action="/admin/verify-otp">
+      <input type="hidden" name="csrf" value="<%= csrf %>">
+      <label>6-digit verification code</label>
+      <input name="otp" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" placeholder="123456" required>
+      <p><button class="btn">Verify &amp; Open Dashboard</button></p>
+    </form>
+    <form method="post" action="/admin/verify-otp" class="inline">
+      <input type="hidden" name="csrf" value="<%= csrf %>">
+      <input type="hidden" name="action" value="resend">
+      <button class="btn alt">Resend code</button>
+    </form>
+    <p class="small"><a href="/admin/login">Back to admin login</a></p>
+  </div>
+</main>
+<%- include('../partials/footer') %>
+
+
+===== FILE: views/admin/index.ejs =====
+<%- include('../partials/header') %>
+<main class="wrap">
+  <h1>Admin Dashboard</h1>
+  <p class="small">Signed in as <b><%= adminEmail %></b></p>
+  <div class="adminnav">
+    <a href="/admin/courses">Courses</a>
+    <a href="/admin/payments">Fund requests</a>
+    <a href="/admin/settings">Website settings</a>
+    <a href="/admin/logout">Logout</a>
+  </div>
+  <div class="stats">
+    <div class="panel">Members <h2><%= stats.memberCount %></h2></div>
+    <div class="panel">Courses <h2><%= stats.courseCount %></h2></div>
+    <div class="panel">Pending fund requests <h2><%= stats.pendingFundCount %></h2></div>
+  </div>
+</main>
+<%- include('../partials/footer') %>
+
+
+===== FILE: views/admin/courses.ejs =====
+<%- include('../partials/header') %>
+<main class="wrap">
+  <h1>Manage Courses</h1>
+  <div class="adminnav">
+    <a href="/admin">Dashboard</a>
+  </div>
+  <% if (msg) { %>
+    <div class="notice <%= ok ? 'success' : '' %>"><%= msg %></div>
+  <% } %>
+  <form class="formbox" method="post" action="/admin/courses" enctype="multipart/form-data">
+    <input type="hidden" name="csrf" value="<%= csrf %>">
+    <h2>Add course</h2>
+    <label>Course title</label>
+    <input name="title" required>
+    <label>Description</label>
+    <textarea name="description"></textarea>
+    <label>Price (Rs.)</label>
+    <input type="number" min="1" name="price" required>
+    <label>Thumbnail (1280×720 recommended)</label>
+    <input type="file" name="thumbnail" accept="image/jpeg,image/png,image/webp">
+    <label><input type="checkbox" name="trending" value="1" style="width:auto"> Show in Trending</label>
+    <button class="btn">Add course</button>
+  </form>
+  <div class="tablewrap">
+    <table class="table">
+      <tr>
+        <th>Course</th>
+        <th>Price</th>
+        <th>Status</th>
+        <th>Action</th>
+      </tr>
+      <% rows.forEach((r) => { %>
+        <tr>
+          <td><%= r.title %></td>
+          <td><%= money(r.price) %></td>
+          <td><%= r.is_active ? 'Active' : 'Hidden' %></td>
+          <td>
+            <% if (r.is_active) { %>
+              <form method="post" action="/admin/courses">
+                <input type="hidden" name="csrf" value="<%= csrf %>">
+                <input type="hidden" name="action" value="delete">
+                <input type="hidden" name="id" value="<%= r.id %>">
+                <button class="btn danger">Hide</button>
+              </form>
+            <% } %>
+          </td>
+        </tr>
+      <% }) %>
+    </table>
+  </div>
+</main>
+<%- include('../partials/footer') %>
+
+
+===== FILE: views/admin/payments.ejs =====
+<%- include('../partials/header') %>
+<main class="wrap">
+  <h1>Fund requests</h1>
+  <div class="adminnav">
+    <a href="/admin">Dashboard</a>
+  </div>
+  <% if (msg) { %>
+    <div class="notice"><%= msg %></div>
+  <% } %>
+  <div class="tablewrap">
+    <table class="table">
+      <tr>
+        <th>Member</th>
+        <th>Amount</th>
+        <th>Method / Txn ID</th>
+        <th>Proof</th>
+        <th>Status / Action</th>
+      </tr>
+      <% rows.forEach((r) => { %>
+        <tr>
+          <td><%= r.email %></td>
+          <td><%= money(r.amount) %></td>
+          <td><%= r.method %><br><%= r.transaction_id %></td>
+          <td><a target="_blank" rel="noopener" href="<%= safeAssetUrl(r.proof_path) %>">View proof</a></td>
+          <td>
+            <%= r.status %>
+            <% if (r.status === 'pending') { %>
+              <form method="post" action="/admin/payments">
+                <input type="hidden" name="csrf" value="<%= csrf %>">
+                <input type="hidden" name="id" value="<%= r.id %>">
+                <button class="btn" name="action" value="approve">Approve</button>
+                <button class="btn danger" name="action" value="reject">Reject</button>
+              </form>
+            <% } %>
+          </td>
+        </tr>
+      <% }) %>
+    </table>
+  </div>
+</main>
+<%- include('../partials/footer') %>
+
+
+===== FILE: views/admin/settings.ejs =====
+<%- include('../partials/header') %>
+<main class="wrap">
+  <h1>Website settings</h1>
+  <div class="adminnav">
+    <a href="/admin">Dashboard</a>
+  </div>
+  <% if (msg) { %>
+    <div class="notice success"><%= msg %></div>
+  <% } %>
+  <form class="formbox" method="post" action="/admin/settings">
+    <input type="hidden" name="csrf" value="<%= csrf %>">
+    <% fields.forEach((f) => { %>
+      <label><%= f.label %></label>
+      <input name="<%= f.key %>" value="<%= f.value %>">
+    <% }) %>
+    <p class="small">For logo_path, enter a relative image path after uploading your logo into assets. Never enter payment PINs or passwords here.</p>
+    <button class="btn">Save settings</button>
+  </form>
+</main>
+<%- include('../partials/footer') %>
+

@@ -1,0 +1,41 @@
+<%- include('../partials/header') %>
+<main class="wrap">
+  <h1>Fund requests</h1>
+  <div class="adminnav">
+    <a href="/admin">Dashboard</a>
+  </div>
+  <% if (msg) { %>
+    <div class="notice"><%= msg %></div>
+  <% } %>
+  <div class="tablewrap">
+    <table class="table">
+      <tr>
+        <th>Member</th>
+        <th>Amount</th>
+        <th>Method / Txn ID</th>
+        <th>Proof</th>
+        <th>Status / Action</th>
+      </tr>
+      <% rows.forEach((r) => { %>
+        <tr>
+          <td><%= r.email %></td>
+          <td><%= money(r.amount) %></td>
+          <td><%= r.method %><br><%= r.transaction_id %></td>
+          <td><a target="_blank" rel="noopener" href="<%= safeAssetUrl(r.proof_path) %>">View proof</a></td>
+          <td>
+            <%= r.status %>
+            <% if (r.status === 'pending') { %>
+              <form method="post" action="/admin/payments">
+                <input type="hidden" name="csrf" value="<%= csrf %>">
+                <input type="hidden" name="id" value="<%= r.id %>">
+                <button class="btn" name="action" value="approve">Approve</button>
+                <button class="btn danger" name="action" value="reject">Reject</button>
+              </form>
+            <% } %>
+          </td>
+        </tr>
+      <% }) %>
+    </table>
+  </div>
+</main>
+<%- include('../partials/footer') %>

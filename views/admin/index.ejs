@@ -1,0 +1,17 @@
+<%- include('../partials/header') %>
+<main class="wrap">
+  <h1>Admin Dashboard</h1>
+  <p class="small">Signed in as <b><%= adminEmail %></b></p>
+  <div class="adminnav">
+    <a href="/admin/courses">Courses</a>
+    <a href="/admin/payments">Fund requests</a>
+    <a href="/admin/settings">Website settings</a>
+    <a href="/admin/logout">Logout</a>
+  </div>
+  <div class="stats">
+    <div class="panel">Members <h2><%= stats.memberCount %></h2></div>
+    <div class="panel">Courses <h2><%= stats.courseCount %></h2></div>
+    <div class="panel">Pending fund requests <h2><%= stats.pendingFundCount %></h2></div>
+  </div>
+</main>
+<%- include('../partials/footer') %>
